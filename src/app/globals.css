@@ -1246,3 +1246,14 @@ select, .admin-zone-control select, .api-channel-controls select, .reaction-cata
 .yandex-section .text-action:focus-visible { outline: 2px solid var(--green); outline-offset: 4px; border-radius: 2px; }
 
 .api-channel-settings[hidden] { display: none; }
+
+.admin-channel-checks { margin: 10px 0; border-top: 1px solid var(--admin-line,var(--line)); padding-top: 9px; font-size: 11px; }
+.admin-channel-checks-heading { display: flex; flex-direction: column; gap: 3px; margin-bottom: 7px; }
+.admin-channel-checks-heading > small { color: var(--admin-muted,var(--muted)); font-size: 10px; }
+.admin-channel-check { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; line-height: 1.4; }
+.admin-channel-check > span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.admin-channel-check.selected > span:first-child { font-weight: 700; }
+.admin-channel-check.failed > span:last-child { color: var(--danger,#b64637); }
+.admin-channel-check small { font-size: 10px; opacity: .7; }
+.admin-timeline-tooltip.has-checks { max-height: min(380px,calc(100dvh - 16px)); }
+.admin-timeline-tooltip .admin-channel-checks { width: 100%; margin: 3px 0 0; }

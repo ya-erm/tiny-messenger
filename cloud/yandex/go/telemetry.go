@@ -94,13 +94,18 @@ func storeObservation(tx Tx, input M, enforce bool) bool {
 	if older == nil && s(get(previous, "current"), "id") == s(event, "id") {
 		older = get(previous, "current")
 	}
+	checkHistory, checksChanged := mergeChannelChecks(previous, input, event)
 	if older != nil {
 		fingerprint := func(v M) string { return encode(merge(v, M{"receivedAt": "", "installationId": ""})) }
 		if fingerprint(older) != fingerprint(event) {
 			panicError("Telemetry event ID conflict")
 		}
 		if s(older, "receivedAt")+"|"+s(older, "installationId") <= s(event, "receivedAt")+"|"+s(event, "installationId") {
-			return false
+			if checksChanged {
+				previous["checkHistory"] = checkHistory
+				tx.Put("device-telemetry", key, previous)
+			}
+			return checksChanged
 		}
 	}
 	latest := get(previous, "current")
@@ -133,7 +138,11 @@ func storeObservation(tx Tx, input M, enforce bool) bool {
 	if s(previous, "firstSeenAt") != "" && s(previous, "firstSeenAt") < first {
 		first = s(previous, "firstSeenAt")
 	}
-	tx.Put("device-telemetry", key, M{"userId": event["userId"], "deviceId": event["deviceId"], "firstSeenAt": first, "lastSeenAt": latest["receivedAt"], "current": latest, "sessions": sortedObservations(sessions, 8, false), "history": sortedObservations(history, 128, true), "receipts": receiptList})
+	value := M{"userId": event["userId"], "deviceId": event["deviceId"], "firstSeenAt": first, "lastSeenAt": latest["receivedAt"], "current": latest, "sessions": sortedObservations(sessions, 8, false), "history": sortedObservations(history, 128, true), "receipts": receiptList}
+	if checkHistory != nil {
+		value["checkHistory"] = checkHistory
+	}
+	tx.Put("device-telemetry", key, value)
 	return true
 }
 func queueObservation(tx Tx, event M) {
@@ -178,7 +187,7 @@ func acknowledgeObservations(tx Tx, events A) {
 }
 func (sv *Service) telemetry(ctx context.Context, actor, body M) M {
 	value, err := caught(func() any {
-		return parseObservation(merge(body, M{"userId": actor["id"], "receivedAt": now(), "installationId": sv.ID}))
+		return observationEnvelope(merge(body, M{"userId": actor["id"], "receivedAt": now(), "installationId": sv.ID}))
 	})
 	if err != nil {
 		fail(422, "invalid_telemetry", "Некорректные данные устройства")

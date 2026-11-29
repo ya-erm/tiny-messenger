@@ -36,7 +36,7 @@ export function ApiChannelSelector({ userId, autoCheck = false, hidden = false }
     try {
       await checkChannels(item => {
         if (mounted.current) setMeasurements(previous => ({...previous, [item.channel]: item.ok ? `${item.latencyMs} мс` : "Нет ответа"}));
-      }, {updateRoute});
+      }, {updateRoute,reason:updateRoute?"manual":"settings"});
     } finally {
       measuring.current = false;
       if (mounted.current) setChecking(false);

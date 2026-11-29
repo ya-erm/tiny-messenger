@@ -1,6 +1,9 @@
+import type {ChannelChecks,CheckReason} from "./replication/telemetry-protocol";
 export const STATIC_CLIENT = process.env.NEXT_PUBLIC_STATIC_CLIENT === "1";
 export const CHANNEL_KEY = "tiny-messenger:v2:channel";
 export const CHANNEL_EVENT = "tiny-messenger:channel";
+export const CHANNEL_CHECK_EVENT="tiny-messenger:channel-checks";
+export const CHANNEL_CHECK_INTERVAL=15*60_000;
 export const ROUTE_EVENT = "tiny-messenger:route";
 export type PhysicalChannel = "default" | "vps-1" | "yandex-1" | "vps-direct";
 export type ChannelId = PhysicalChannel | "auto";
@@ -14,7 +17,11 @@ export const CHANNEL_OPTIONS = [{id:"auto",name:"Авто"},...API_CHANNELS] as 
 export const YANDEX_GATEWAY_ORIGIN = process.env.NEXT_PUBLIC_CLOUD_API_ORIGIN || API_CHANNELS[2].origin;
 const TOKEN_KEY="tiny-messenger:v1:token",CACHE_KEY="tiny-messenger:v1:route";
 const targets=API_CHANNELS.filter(c=>c.id!=="default");
-type Measurement={channel:PhysicalChannel;ok:boolean;latencyMs?:number;installationId?:string;status?:number};
+export type Measurement={channel:PhysicalChannel;ok:boolean;latencyMs:number;installationId?:string;status?:number;error:"network"|"timeout"|"http"|"invalid-response"|null;route:"primary"|"gateway";at:string};
+const probeRequests=new Map<string,Promise<Measurement>>(),measurementCredentials=new Map<PhysicalChannel,string>();
+let lastChecks:ChannelChecks|undefined,lastChecksCredential="";
+const allChecks=new Map<string,{promise:Promise<Measurement[]>;listeners:Set<(item:Measurement)=>void>;partial:Measurement[]}>();
+export function channelChecks(token=currentCredential()){return lastChecksCredential===token?lastChecks:undefined;}
 let active:PhysicalChannel|undefined,activeMode:ChannelId|undefined,activeInstallation:string|undefined,gatewayUntil=0,checkedAt=0,checkedCredential="",lastChanged=0,reason="startup",revision=0;
 let selecting:Promise<void>|undefined;
 const measurements=new Map<PhysicalChannel,Measurement>();
@@ -32,7 +39,7 @@ export function selectedChannel():PhysicalChannel{
  if(!active){try{const cached=JSON.parse(localStorage.getItem(CACHE_KEY)||"null");if(cached?.mode===mode&&Date.now()-cached.at<86400000&&API_CHANNELS.some(c=>c.id===cached.channel)){active=cached.channel;activeMode=mode;}}catch{}}
  return activeMode===mode&&active?active:mode==="default"?"default":preferred();
 }
-export function transportStatus(){const channel=selectedChannel(),m=measurements.get(channel);return {mode:selectedMode(),channel,alias:API_CHANNELS.find(c=>c.id===channel)!.alias,installationId:m?.installationId,latencyMs:m?.latencyMs,reason,revision};}
+export function transportStatus(){const channel=selectedChannel(),m=measurements.get(channel);return {mode:selectedMode(),channel,alias:API_CHANNELS.find(c=>c.id===channel)!.alias,installationId:m?.installationId,latencyMs:m?.ok?m.latencyMs:undefined,measuredAt:m?.at,reason,revision};}
 function select(channel:PhysicalChannel,why:string){
  const before=selectedChannel(),mode=selectedMode(),installation=measurements.get(channel)?.installationId;const changed=before!==channel||!!activeInstallation&&!!installation&&activeInstallation!==installation;active=channel;activeMode=mode;activeInstallation=installation;reason=why;
  if(changed){lastChanged=Date.now();revision++;}
@@ -51,35 +58,43 @@ export function channelUrl(path:string,channel:ChannelId=selectedChannel()):stri
  return target.origin+path;
 }
 function signal(init:RequestInit,ms:number){return init.signal?AbortSignal.any([init.signal,AbortSignal.timeout(ms)]):AbortSignal.timeout(ms);}
-async function raw(path:string,init:RequestInit,channel:PhysicalChannel,timeout=8000){
+async function raw(path:string,init:RequestInit,channel:PhysicalChannel,timeout=8000,onRoute?:(route:"primary"|"gateway")=>void){
  const bounded={...init,signal:signal(init,timeout)},url=channelUrl(path,channel);
- if(channel!=="yandex-1")return fetch(url,bounded);
- if(gatewayUntil>Date.now())return fetch(YANDEX_GATEWAY_ORIGIN+path,bounded);
- try{return await fetch(url,{...bounded,signal:AbortSignal.any([bounded.signal,AbortSignal.timeout(Math.min(1000,timeout))])});}
- catch(error){if(init.signal?.aborted||bounded.signal.aborted)throw error;if(!retrySafe(path,init)){gatewayUntil=Date.now()+300000;throw error;}const response=await fetch(YANDEX_GATEWAY_ORIGIN+path,bounded);gatewayUntil=Date.now()+300000;return response;}
+ if(channel!=="yandex-1"){onRoute?.("primary");return fetch(url,bounded);}
+ if(gatewayUntil>Date.now()){onRoute?.("gateway");return fetch(YANDEX_GATEWAY_ORIGIN+path,bounded);}
+ try{onRoute?.("primary");return await fetch(url,{...bounded,signal:AbortSignal.any([bounded.signal,AbortSignal.timeout(Math.min(1000,timeout))])});}
+ catch(error){if(init.signal?.aborted||bounded.signal.aborted)throw error;if(!retrySafe(path,init)){gatewayUntil=Date.now()+300000;throw error;}onRoute?.("gateway");const response=await fetch(YANDEX_GATEWAY_ORIGIN+path,bounded);gatewayUntil=Date.now()+300000;return response;}
 }
 function currentCredential(){try{return localStorage.getItem(TOKEN_KEY)||"";}catch{return "";}}
-export async function probeChannel(channel:PhysicalChannel,token=currentCredential()):Promise<Measurement>{
- const start=performance.now();
+export function probeChannel(channel:PhysicalChannel,token=currentCredential(),reuseFreshMs=0):Promise<Measurement>{
+ const old=measurements.get(channel);if(old&&measurementCredentials.get(channel)===token&&reuseFreshMs>0&&Date.now()-Date.parse(old.at)<reuseFreshMs)return Promise.resolve(old);
+ const key=channel+":"+token,pending=probeRequests.get(key);if(pending)return pending;
+ const request=measureChannel(channel,token).finally(()=>{if(probeRequests.get(key)===request)probeRequests.delete(key);});probeRequests.set(key,request);return request;
+}
+async function measureChannel(channel:PhysicalChannel,token:string):Promise<Measurement>{
+ const start=performance.now();let route:"primary"|"gateway"="primary",status:number|undefined;
+ const save=(result:Measurement)=>{measurements.set(channel,result);measurementCredentials.set(channel,token);return result;};
  try{
-  const check=async(credential:string)=>raw(credential?"/api/me":"/api/transport",{cache:"no-store",headers:credential?{Authorization:"Bearer "+credential}:{}},channel,6000);
+  const check=async(credential:string)=>raw(credential?"/api/me":"/api/transport",{cache:"no-store",headers:credential?{Authorization:"Bearer "+credential}:{}},channel,6000,value=>{route=value;});
   let response=await check(token);
   if(response.status===401&&token){try{const pending=JSON.parse(localStorage.getItem("tiny-messenger:v1:pending-token-change")||"null");if(pending?.replacementToken)response=await check(pending.replacementToken);}catch{}}
-  const body=await response.json();const result={channel,ok:response.ok&&body.ok===true,latencyMs:Math.round(performance.now()-start),installationId:response.headers.get("X-TM-Installation-Id")||body.data?.installationId,status:response.status};
-  measurements.set(channel,result);return result;
- }catch{const result={channel,ok:false};measurements.set(channel,result);return result;}
+  status=response.status;let body:any;try{body=await response.json();}catch{return save({channel,ok:false,latencyMs:Math.round(performance.now()-start),status,error:"invalid-response",route,at:new Date().toISOString()});}
+  const ok=response.ok&&body?.ok===true;
+  return save({channel,ok,latencyMs:Math.round(performance.now()-start),installationId:response.headers.get("X-TM-Installation-Id")||body?.data?.installationId,status,error:ok?null:response.ok?"invalid-response":"http",route,at:new Date().toISOString()});
+ }catch(error){const duration=Math.round(performance.now()-start),name=(error as Error)?.name;return save({channel,ok:false,latencyMs:duration,status,error:name==="TimeoutError"||name==="AbortError"||duration>=5900?"timeout":"network",route,at:new Date().toISOString()});}
 }
+
 async function ensureRoute(force=false,excluded?:PhysicalChannel,credential=currentCredential()){
  if(selecting){await selecting;if(checkedCredential===credential&&!force)return;}
  const mode=selectedMode();if(mode!=="auto"&&mode!=="default")return;
- if(!force&&Date.now()-checkedAt<300000&&activeMode===mode&&checkedCredential===credential)return;
+ if(!force&&Date.now()-checkedAt<CHANNEL_CHECK_INTERVAL&&activeMode===mode&&checkedCredential===credential)return;
  const run=(async()=>{
   if(mode==="default"&&excluded!=="default"){
-   const main=await probeChannel("default",credential);if(selectedMode()!==mode)return;
+   const main=await probeChannel("default",credential,force?0:30000);if(selectedMode()!==mode)return;
    if(main.ok){checkedAt=Date.now();checkedCredential=credential;select("default",active&&active!=="default"?"primary-restored":"primary");return;}
   }
   const results:Measurement[]=[];let found!:()=>void;const firstGood=new Promise<void>(resolve=>{found=resolve;});
-  const probes=targets.filter(t=>t.id!==excluded).map(t=>probeChannel(t.id,credential).then(result=>{results.push(result);if(result.ok)found();}));
+  const probes=targets.filter(t=>t.id!==excluded).map(t=>probeChannel(t.id,credential,force?0:30000).then(result=>{results.push(result);if(result.ok)found();}));
   await Promise.race([Promise.all(probes),firstGood.then(()=>new Promise(resolve=>setTimeout(resolve,250)))]);
   if(selectedMode()!==mode)return;
   const good=results.filter(m=>m.ok).sort((a,b)=>a.latencyMs!-b.latencyMs!);
@@ -89,7 +104,20 @@ async function ensureRoute(force=false,excluded?:PhysicalChannel,credential=curr
   if(force||!active||activeMode!==mode||substantial)select(best.channel,force?"unavailable":mode==="default"?"primary-fallback":"latency");
  })();selecting=run;try{await run;}finally{selecting=undefined;}
 }
-export async function checkChannels(onResult?:(result:Measurement)=>void,options:{updateRoute?:boolean}={}){const result=await Promise.all(API_CHANNELS.map(c=>probeChannel(c.id).then(result=>{onResult?.(result);return result;})));if(options.updateRoute!==false){checkedAt=0;await ensureRoute().catch(()=>{});}return result;}
+export async function checkChannels(onResult?:(result:Measurement)=>void,options:{updateRoute?:boolean;reason?:CheckReason;reuseFreshMs?:number}={}){
+ const credential=currentCredential(),existing=allChecks.get(credential);
+ if(existing){if(onResult){existing.listeners.add(onResult);for(const item of existing.partial)onResult(item);}try{return await existing.promise;}finally{if(onResult)existing.listeners.delete(onResult);}}
+ const listeners=new Set<(item:Measurement)=>void>();if(onResult)listeners.add(onResult);const partial:Measurement[]=[];
+ const run=(async()=>{
+  const result=await Promise.all(API_CHANNELS.map(c=>probeChannel(c.id,credential,options.reuseFreshMs||0).then(item=>{partial.push(item);for(const listener of listeners)listener(item);return item;})));
+  if(options.updateRoute!==false){checkedAt=0;await ensureRoute().catch(()=>{});}
+  if(currentCredential()===credential){lastChecks={at:new Date().toISOString(),reason:options.reason||"manual",results:result.map(item=>({channel:item.channel,ok:item.ok,latencyMs:item.latencyMs,status:item.status??null,error:item.error,route:item.route,at:item.at}))};lastChecksCredential=credential;
+   if(typeof window!=="undefined")window.dispatchEvent(new Event(CHANNEL_CHECK_EVENT));}
+  return result;
+ })();const entry={promise:run,listeners,partial};allChecks.set(credential,entry);try{return await run;}finally{if(allChecks.get(credential)===entry)allChecks.delete(credential);}
+
+}
+
 function retrySafe(path:string,init:RequestInit){
  if(!init.method||["GET","HEAD","OPTIONS"].includes(init.method))return true;
  if(init.method!=="POST")return false;
@@ -111,7 +139,7 @@ export async function fetchChannel(path:string,init:RequestInit={},explicit?:Cha
  const channel=pinned?voiceChannel():explicit&&explicit!=="auto"?explicit:selectedChannel();
  const safe=retrySafe(path,init);
  let response:Response|undefined,failure:unknown;
- try{response=await raw(path,init,channel,safe?8000:25000);if(response.status===401)measurements.set(channel,{channel,ok:false,status:401});if(response.status!==401&&response.status<500||response.status===401&&!automatic)return response;}catch(error){if(init.signal?.aborted)throw error;failure=error;}
+ try{response=await raw(path,init,channel,safe?8000:25000);if(response.status===401)measurements.set(channel,{channel,ok:false,status:401,latencyMs:0,error:"http",route:"primary",at:new Date().toISOString()});if(response.status!==401&&response.status<500||response.status===401&&!automatic)return response;}catch(error){if(init.signal?.aborted)throw error;failure=error;}
  if(!automatic){if(response)return response;throw failure;}
  checkedAt=0;try{await ensureRoute(true,channel,credential);}catch(error){if(response?.status===401&&targets.every(t=>measurements.get(t.id)?.status===401))return response;throw error;}
  await response?.body?.cancel();

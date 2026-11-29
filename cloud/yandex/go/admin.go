@@ -63,7 +63,11 @@ func timelineEvent(input M) M {
 		version = truncateUTF16(s(input, "appVersion"), 64)
 	}
 	delta := parseTime(s(input, "at")).Sub(parseTime(s(input, "receivedAt")))
-	return M{"id": input["id"], "at": input["at"], "receivedAt": input["receivedAt"], "sessionId": input["sessionId"], "channel": input["channel"], "reason": truncateUTF16(s(input, "reason"), 64), "appVersion": version, "latencyMs": latency, "delayed": delta > 120*time.Second || delta < -120*time.Second}
+	event := M{"id": input["id"], "at": input["at"], "receivedAt": input["receivedAt"], "sessionId": input["sessionId"], "channel": input["channel"], "reason": truncateUTF16(s(input, "reason"), 64), "appVersion": version, "latencyMs": latency, "delayed": delta > 120*time.Second || delta < -120*time.Second}
+	if own(input, "checks") {
+		event["checks"] = input["checks"]
+	}
+	return event
 }
 func timelineDevice(device, period M) M {
 	inputs := A{device["current"]}
@@ -72,9 +76,20 @@ func timelineDevice(device, period M) M {
 	for _, v := range list(device, "receipts") {
 		inputs = append(inputs, get(m(v), "observation"))
 	}
+	checks := map[string]M{}
+	for _, v := range list(device, "checkHistory") {
+		entry := m(v)
+		observation := get(entry, "observation")
+		checks[s(observation, "id")] = get(entry, "checks")
+		inputs = append(inputs, observation)
+	}
 	events := map[string]M{}
 	for _, v := range inputs {
-		event := timelineEvent(m(v))
+		input := m(v)
+		if check := checks[s(input, "id")]; check != nil {
+			input = merge(input, M{"checks": check})
+		}
+		event := timelineEvent(input)
 		if event == nil {
 			continue
 		}
@@ -190,7 +205,7 @@ func adminDevices(tx Tx, id string) M {
 	rows := tx.Prefix("device-telemetry", id+":", 257)
 	devices := A{}
 	for _, row := range rows[:min(256, len(rows))] {
-		device := pick(row, "deviceId", "firstSeenAt", "lastSeenAt", "current", "sessions", "history")
+		device := pick(row, "deviceId", "firstSeenAt", "lastSeenAt", "current", "sessions", "history", "checkHistory")
 		timeline := timelineDevice(merge(row, M{"current": nil, "history": A{}, "sessions": A{}}), M{"from": "1970-01-01T00:00:00.000Z", "to": "9999-12-31T23:59:59.999Z"})
 		device["events"] = timeline["events"]
 		devices = append(devices, device)

@@ -30,6 +30,11 @@ await call('POST','/api/groups',{name:'Группа',memberIds:[id(2)]},1,{'x-tm
 await call('GET','/api/admin/access');await call('GET','/api/admin/access',undefined,2);await call('GET','/api/admin/users',undefined,2);
 await call('POST','/api/client/telemetry',{id:id(40),deviceId:id(41),sessionId:id(42),sequence:1,at,mode:'auto',channel:'yandex-1',reason:'startup',latencyMs:120,browser:'Chrome',platform:'macOS',pwa:true,appVersion:'v0.18.0',origin:'https://tm.example'});
 await call('GET','/api/admin/users');await call('GET','/api/admin/devices?userId='+id(1));
+const checks={at,reason:'periodic',results:[{channel:'vps-direct',ok:false,latencyMs:12,status:null,error:'network',route:'primary',at},{channel:'yandex-1',ok:true,latencyMs:200,status:200,error:null,route:'gateway',at}]};
+await call('POST','/api/client/telemetry',{id:id(43),deviceId:id(41),sessionId:id(42),sequence:2,at,mode:'auto',channel:'yandex-1',reason:'heartbeat',latencyMs:200,browser:'Chrome',platform:'macOS',pwa:true,appVersion:'0.18.6',origin:'https://tm.example',checks});
+await call('GET','/api/admin/devices?userId='+id(1));
+await call('GET','/api/admin/timeline?users='+id(1)+'&from='+encodeURIComponent(new Date(Date.parse(at)-60000).toISOString())+'&to='+encodeURIComponent(new Date(Date.parse(at)+60000).toISOString()));
+
 await call('DELETE','/api/messages/'+id(21),{scope:'me'},2);await call('GET','/api/messages/'+id(21),undefined,2);await call('GET','/api/messages/'+id(21));await call('DELETE','/api/messages/'+id(11),{scope:'everyone'},2);await call('POST','/api/sync',{},2);
 await call('PATCH','/api/me',{name:'Новое имя',nickname:'go-test'});await call('GET','/api/me');
 await call('POST','/api/me/token',{operationId:id(50),replacementToken:'msg_'+ '4'.repeat(16),changedAt:new Date().toISOString()});await call('GET','/api/me');await call('GET','/api/me',undefined,4);

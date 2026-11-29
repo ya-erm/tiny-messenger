@@ -16,7 +16,7 @@ export async function adminDevices(tx: any, userId: unknown) {
   if (typeof userId !== "string" || !/^[0-9a-f-]{36}$/.test(userId)) throw Error("Invalid admin user ID");
   const rows = await tx.scanPrefix("device-telemetry", userId + ":", 257);
   return {devices: rows.slice(0, 256).map((device: any) => ({deviceId: device.deviceId, firstSeenAt: device.firstSeenAt, lastSeenAt: device.lastSeenAt,
-    events:timelineDevice({...device,current:null,history:[],sessions:[]},{from:"1970-01-01T00:00:00.000Z",to:"9999-12-31T23:59:59.999Z"}).events,current: device.current, sessions: device.sessions, history: device.history})), truncated: rows.length > 256};
+    events:timelineDevice({...device,current:null,history:[],sessions:[]},{from:"1970-01-01T00:00:00.000Z",to:"9999-12-31T23:59:59.999Z"}).events,current: device.current, sessions: device.sessions, history: device.history,...(device.checkHistory?{checkHistory:device.checkHistory}:{})})), truncated: rows.length > 256};
 }
 
 export function adminOptions(params:URLSearchParams){

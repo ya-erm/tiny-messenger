@@ -273,7 +273,7 @@ func wireKeys(v M) []string {
 		return []string{"messageId", "scope"}
 	}
 	if own(v, "sessionId") && own(v, "latencyMs") && own(v, "sequence") && own(v, "receivedAt") {
-		return []string{"id", "userId", "deviceId", "sessionId", "sequence", "at", "mode", "channel", "reason", "latencyMs", "browser", "platform", "pwa", "appVersion", "origin", "receivedAt", "installationId"}
+		return []string{"id", "userId", "deviceId", "sessionId", "sequence", "at", "mode", "channel", "reason", "latencyMs", "browser", "platform", "pwa", "appVersion", "origin", "receivedAt", "installationId", "checks"}
 	}
 	keys := make([]string, 0, len(v))
 	for k := range v {

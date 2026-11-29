@@ -1,6 +1,6 @@
 import {applyExternalLink} from "../shared/external-protocol.mjs";
 import {webSessionClaims,webGeneration} from "../shared/yandex-protocol.mjs";
-import {parseObservation,storeObservation,queueObservation} from "../shared/telemetry-protocol.mjs";
+import {observationEnvelope,storeObservation,queueObservation} from "../shared/telemetry-protocol.mjs";
 import { createIdentityService } from "./identity.mjs";
 import { applyIdentityOperation, reconcileIdentityNicknames } from "../shared/identity-protocol.mjs";
 import { createRegistrationService } from "./registration.mjs";
@@ -46,7 +46,7 @@ export function createService(database, installationId = "yandex-1",options={}) 
     yandexConfig,
     database,
     async importExternal(operation){return database.transaction(tx=>applyExternalLink(tx,operation));},
-    async telemetry(actor,body){let observation;try{observation=parseObservation({...body,userId:actor.id,receivedAt:new Date().toISOString(),installationId});}catch{throw new HttpError(422,"invalid_telemetry","Некорректные данные устройства");}return database.transaction(async tx=>{if(await storeObservation(tx,observation,true))await queueObservation(tx,observation);return {accepted:true,id:observation.id};});},
+    async telemetry(actor,body){let observation;try{observation=observationEnvelope({...body,userId:actor.id,receivedAt:new Date().toISOString(),installationId});}catch{throw new HttpError(422,"invalid_telemetry","Некорректные данные устройства");}return database.transaction(async tx=>{if(await storeObservation(tx,observation,true))await queueObservation(tx,observation);return {accepted:true,id:observation.id};});},
     async importTelemetry(input){return database.transaction(tx=>storeObservation(tx,input));},
     async authenticate(token) {
       if(token.startsWith("tmw_")){const claims=webSessionClaims(token,yandexConfig);return database.transaction(async tx=>{const user=await tx.get("users",claims.userId);if(!user||webGeneration(user.tokenHash)!==claims.generation)throw new HttpError(401,"invalid_token","Сессия отозвана");return user;},{readOnly:true});}
