@@ -25,7 +25,7 @@ export function startChannelTelemetry(userId:string,token:string){
   const now=Date.now();let lease:any;try{lease=JSON.parse(localStorage.getItem(leaseKey)||"null");}catch{}
   if(lease?.until>now&&lease.owner!==sessionId)return;
   localStorage.setItem(leaseKey,JSON.stringify({owner:sessionId,until:now+20000}));probing=true;
-  try{await checkChannels(undefined,{reason:why,reuseFreshMs:30000,updateRoute:true});}
+  try{await checkChannels(undefined,{reason:why,reuseFreshMs:force?0:30000,updateRoute:true});}
   catch{}finally{probing=false;if(!stopped)localStorage.setItem(probeKey,String(Date.now()));try{if(JSON.parse(localStorage.getItem(leaseKey)||"null")?.owner===sessionId)localStorage.removeItem(leaseKey);}catch{}}
  }
  const routeChanged=()=>{const why=transportStatus().reason;report(why);if(why==="unavailable")void probe("failover",true);},measured=()=>{if(channelChecks(token)){localStorage.setItem(probeKey,String(Date.now()));report("heartbeat");}},visible=()=>{if(document.visibilityState==="visible"){if(channelChecks(token)?.at!==lastChecksAt||Date.now()-lastReport>=CHANNEL_CHECK_INTERVAL)report("resume");else void flush();void probe("resume");}},online=()=>{void flush();void probe("resume",true);};
