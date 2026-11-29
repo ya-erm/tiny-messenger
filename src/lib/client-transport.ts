@@ -3,7 +3,7 @@ export const STATIC_CLIENT = process.env.NEXT_PUBLIC_STATIC_CLIENT === "1";
 export const CHANNEL_KEY = "tiny-messenger:v2:channel";
 export const CHANNEL_EVENT = "tiny-messenger:channel";
 export const CHANNEL_CHECK_EVENT="tiny-messenger:channel-checks";
-export const CHANNEL_CHECK_INTERVAL=15*60_000;
+export const CHANNEL_CHECK_INTERVAL=10*60_000;
 export const ROUTE_EVENT = "tiny-messenger:route";
 export type PhysicalChannel = "default" | "vps-1" | "yandex-1" | "vps-direct";
 export type ChannelId = PhysicalChannel | "auto";
