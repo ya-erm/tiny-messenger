@@ -30,6 +30,8 @@ await call('POST','/api/groups',{name:'Группа',memberIds:[id(2)]},1,{'x-tm
 await call('GET','/api/admin/access');await call('GET','/api/admin/access',undefined,2);await call('GET','/api/admin/users',undefined,2);
 await call('POST','/api/client/telemetry',{id:id(40),deviceId:id(41),sessionId:id(42),sequence:1,at,mode:'auto',channel:'yandex-1',reason:'startup',latencyMs:120,browser:'Chrome',platform:'macOS',pwa:true,appVersion:'v0.18.0',origin:'https://tm.example'});
 await call('GET','/api/admin/users');await call('GET','/api/admin/devices?userId='+id(1));
+await call('GET','/api/admin/graph');await call('GET','/api/admin/graph',undefined,2);
+
 const checks={at,reason:'periodic',results:[{channel:'vps-direct',ok:false,latencyMs:12,status:null,error:'network',route:'primary',at},{channel:'yandex-1',ok:true,latencyMs:200,status:200,error:null,route:'gateway',at}]};
 await call('POST','/api/client/telemetry',{id:id(43),deviceId:id(41),sessionId:id(42),sequence:2,at,mode:'auto',channel:'yandex-1',reason:'heartbeat',latencyMs:200,browser:'Chrome',platform:'macOS',pwa:true,appVersion:'0.18.6',origin:'https://tm.example',checks});
 await call('GET','/api/admin/devices?userId='+id(1));

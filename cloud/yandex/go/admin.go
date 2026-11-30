@@ -413,6 +413,8 @@ func (sv *Service) admin(ctx context.Context, user M, action string, params url.
 	}
 	return m(sv.transaction(ctx, true, func(tx Tx) any {
 		switch action {
+		case "graph":
+			return adminGraph(tx)
 		case "users":
 			return adminUsers(tx, adminOptions(params))
 		case "devices":

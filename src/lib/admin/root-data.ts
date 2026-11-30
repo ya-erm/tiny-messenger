@@ -11,3 +11,12 @@ export async function rootAdminRows(db:PrismaClient):Promise<AdminRow[]> {
   // Current SQL rows supersede replicated projections; native IDs are deduplicated.
   return [...rows,...messages,...native,...devices,...contacts.map(row=>({bucket:"Contact",...row})),...files.map(row=>({bucket:"Attachment",id:row.id,status:row.status,messageId:row.messageId||undefined,groupMessageId:row.groupMessageId||undefined,userId:row.uploaderId,size:Number(row.confirmedSize??row.requestedSize)}))];
 }
+export async function rootGraphRows(db:PrismaClient):Promise<AdminRow[]> {
+ const rows=await rootAdminRows(db),members=await db.groupMember.findMany({select:{groupId:true,userId:true},take:20001});
+ return [...rows,...members.map(member=>({bucket:"GroupMember",...member}))];
+}
+export async function rootGraphGroups(db:PrismaClient){
+ const replicas=await db.$queryRawUnsafe<Array<{body:string}>>(`SELECT body FROM ReplicaRow WHERE tableName='Group' ORDER BY id LIMIT 501`);
+ const groups=await db.group.findMany({select:{id:true,name:true,avatarUrl:true,avatarBackground:true},take:501});
+ const byId=new Map<string,any>();for(const row of replicas){const value=JSON.parse(row.body);if(value.data?.id)byId.set(value.data.id,value);}for(const group of groups)byId.set(group.id,group);return [...byId.values()];
+}

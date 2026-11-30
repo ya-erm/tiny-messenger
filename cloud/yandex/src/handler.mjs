@@ -1,3 +1,4 @@
+import {adminGraph} from "../shared/admin-graph.mjs";
 import {adminTimeline,timelineUsers} from "../shared/admin-timeline.mjs";
 import {adminAllowed,adminUsers,adminDevices,adminOptions} from "../shared/admin-protocol.mjs";
 import {yandexAvailable,makeYandexFlow,exchangeYandexCode} from "../shared/yandex-protocol.mjs";
@@ -101,7 +102,8 @@ export function createHandler(serviceProvider = getService, configuration = proc
         if(action==="access")return response(200,{ok:true,data:{admin}});
         if(!admin)throw new HttpError(403,"admin_required","Доступ только для администратора");
         if(action==="devices"&&!/^[0-9a-f-]{36}$/.test(url.searchParams.get("userId")||""))throw new HttpError(422,"invalid_user","Некорректный UUID");
-        if(!["users","devices","timeline"].includes(action))throw new HttpError(404,"not_found","Не найдено");
+        if(!["users","devices","timeline","graph"].includes(action))throw new HttpError(404,"not_found","Не найдено");
+        if(action==="graph")return response(200,{ok:true,data:await service.database.transaction(tx=>adminGraph(tx),{readOnly:true})});
         if(action==="timeline"){const ids=timelineUsers(url.searchParams),options=adminOptions(url.searchParams);if(!options.range)throw new HttpError(422,"missing_range","Выберите интервал");return response(200,{ok:true,data:await service.database.transaction(tx=>adminTimeline(tx,ids,options.range),{readOnly:true})});}
         const data=await service.database.transaction(tx=>action==="users"?adminUsers(tx,adminOptions(url.searchParams)):adminDevices(tx,url.searchParams.get("userId")),{readOnly:true});
         return response(200,{ok:true,data});
