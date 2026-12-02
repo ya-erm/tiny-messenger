@@ -38,7 +38,7 @@ import {clearImageCache,enableImageCache} from "@/lib/image-cache";
 import { YandexAccount } from "@/components/yandex-auth";
 import { ApiChannelSelector } from "@/components/api-channel-selector";
 import { STATIC_CLIENT, CHANNEL_EVENT, CHANNEL_KEY, fetchChannel, selectedChannel, selectedMode, type ChannelId } from "@/lib/client-transport";
-import { applyCloudChanges, cacheProfile, cachedProfile, forgetCachedProfile, channelSnapshot, flushMutations, hideCachedMessages, queueMutation, readCachedSnapshot, saveSnapshot, storedMutation, STORAGE_EVENT, type CachedSnapshot } from "@/lib/client-storage";
+import { applyCloudChanges, cachePeerProfile, cachedPeerProfile, cacheProfile, cachedProfile, forgetCachedProfile, channelSnapshot, flushMutations, hideCachedMessages, queueMutation, readCachedSnapshot, saveSnapshot, storedMutation, STORAGE_EVENT, type CachedSnapshot } from "@/lib/client-storage";
 import type { Mutation } from "@/lib/mutations/protocol";
 
 function mutationBase(actorId: string) {
@@ -421,6 +421,51 @@ function Avatar({ name, avatarUrl, avatarBackground, className }: { name: string
       ) : null}
     </span>
   );
+}
+
+const MAX_INLINE_REACTION_AVATARS = 3;
+type ReactionAuthor = Pick<PublicUser, "name" | "nickname" | "avatarUrl" | "avatarBackground">;
+
+function groupReactionAuthors(reactions: MessageReaction[]) {
+  const grouped = new Map<string, string[]>();
+  for (const { emoji, userId } of reactions) {
+    const authors = grouped.get(emoji);
+    if (authors) authors.push(userId);
+    else grouped.set(emoji, [userId]);
+  }
+  return grouped;
+}
+
+function useReactionProfiles(userId: string, channel: ChannelId, missingIds: string, request?: AttachmentRequest) {
+  const scope = `${userId}:${channel}`;
+  const [profiles, setProfiles] = useState<{ scope: string; users: Map<string, PublicUser> }>();
+  useEffect(() => {
+    if (!userId || !missingIds) return;
+    const controller = new AbortController();
+    const remember = (profile: PublicUser) => {
+      if (controller.signal.aborted) return;
+      setProfiles((current) => {
+        const users = current?.scope === scope ? current.users : undefined;
+        return { scope, users: new Map(users).set(profile.id, profile) };
+      });
+    };
+    async function load() {
+      for (const id of missingIds.split(",")) {
+        if (controller.signal.aborted) return;
+        const cached = await cachedPeerProfile(userId, channel, id).catch(() => undefined);
+        if (cached) remember(cached.user);
+        if (!request || controller.signal.aborted || (cached && Date.now() - cached.checkedAt < 60_000)) continue;
+        const result = await request<{ user: PublicUser }>(`/api/users/${id}`, { signal: controller.signal }).catch(() => undefined);
+        if (!result || controller.signal.aborted) continue;
+        remember(result.user);
+        await cachePeerProfile(userId, channel, result.user, Date.now()).catch(() => {});
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [channel, missingIds, request, scope, userId]);
+
+  return profiles?.scope === scope ? profiles.users : undefined;
 }
 
 function StatusTicks({ status }: { status: MessageStatus }) {
@@ -1273,6 +1318,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   useEffect(() => {
     if (selectedChat === null) setSelectedMessageIds(null);
     setShowConversationActions(false);
+    setMessageMenu(null);
   }, [selectedChat]);
 
   // On a phone the conversation replaces the list, so it is its own screen and
@@ -1355,6 +1401,30 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
         (message.toUserId === user?.id && message.fromUserId === selectedChat.id),
     );
   }, [groupMessages, messages, selectedChat, user?.id]);
+  const menuMessage = messageMenuId ? conversation.find((message) => message.id === messageMenuId) : undefined;
+  const reactionGroups = useMemo(() => new Map(conversation.filter((message) => message.reactions.length > 0)
+    .map((message) => [message.id, groupReactionAuthors(message.reactions)])), [conversation]);
+  const knownReactionAuthors = useMemo(() => {
+    const profiles = new Map<string, ReactionAuthor>(contacts.map(({ userId, user }) => [userId, user]));
+    for (const member of selectedGroup?.members ?? []) profiles.set(member.id, member);
+    if (selectedPeer) profiles.set(selectedPeer.id, selectedPeer);
+    if (user) profiles.set(user.id, user);
+    return profiles;
+  }, [contacts, selectedGroup, selectedPeer, user]);
+  const authorIds = new Set((menuMessage?.reactions ?? []).map(({ userId }) => userId));
+  for (const groups of reactionGroups.values()) {
+    for (const authors of groups.values()) {
+      if (authors.length > MAX_INLINE_REACTION_AVATARS) continue;
+      for (const id of authors) authorIds.add(id);
+    }
+  }
+  const missingReactionAuthors = [...authorIds].filter((id) => !knownReactionAuthors.has(id)).join(",");
+  const reactionProfiles = useReactionProfiles(user?.id ?? "", channel, missingReactionAuthors, phase === "ready" ? request : undefined);
+
+  function reactionAuthor(id: string): ReactionAuthor {
+    return knownReactionAuthors.get(id) ?? reactionProfiles?.get(id)
+      ?? { name: conversation.find((message) => message.fromUserId === id)?.senderName ?? shortId(id) };
+  }
   const includeAnswers = Boolean(selectedPeer);
   const conversationDays = useMemo(() => {
     type Item = { message: ChatMessage; index: number; answer: boolean };
@@ -1397,7 +1467,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     onNotice: setNotice,
   });
 
-  useAppUpdates(phase !== "ready" || busy || showSettings || Boolean(editingMessageId || replyTarget) || selectedMessageIds !== null
+  useAppUpdates(phase !== "ready" || busy || showSettings || Boolean(editingMessageId || replyTarget || menuMessage) || selectedMessageIds !== null
     || Boolean(voice.session || voice.invitation) || voice.setupOpen || voice.setupBusy);
 
   function saveSession(nextUser: PublicUser, nextToken: string) {
@@ -1815,15 +1885,18 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
       window.getSelection()?.removeAllRanges();
     }
     const rect = bubble.getBoundingClientRect();
-    const outgoing = conversation.find((message) => message.id === messageId)?.fromUserId === user?.id;
-    const above = window.innerHeight - rect.bottom < 210 && rect.top > 210;
+    const message = conversation.find((message) => message.id === messageId);
+    const outgoing = message?.fromUserId === user?.id;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const preferredHeight = 210 + Math.min((message?.reactions.length ?? 0) * 48, 224);
+    const above = spaceBelow < preferredHeight && rect.top > spaceBelow;
     const menuWidth = Math.min(360, window.innerWidth - 16);
     messageMenuTriggerRef.current = trigger ?? bubble.querySelector<HTMLElement>(".message-reaction-trigger");
     setMessageMenu({
       id: messageId,
       above,
       style: {
-        top: above ? undefined : Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - 210)),
+        top: above ? undefined : rect.bottom + 6,
         bottom: above ? window.innerHeight - rect.top + 6 : undefined,
         left: Math.max(8, Math.min(outgoing ? rect.right - menuWidth : rect.left, window.innerWidth - menuWidth - 8)),
       },
@@ -2194,6 +2267,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                 const direct = isDirectMessage(message) ? message : null;
                 if (isAnswer) return direct && selectedPeer ? <AnswerBubble key={`${message.id}:answer`} message={direct} currentUserId={user.id} currentUserName={user.name} peerName={selectedPeer.name} selectionMode={selectionMode} selected={selected} onToggle={toggleSelection} /> : null;
                 const plainText = !direct || direct.kind === "text";
+                const reactionsByEmoji = reactionGroups.get(message.id);
                 const imageMetaId = message.attachments?.find((file) => file.preview === "image")?.id;
                 const messageMeta = <span className="inline-message-meta">{message.editedAt ? <span className="edited-mark" role="img" aria-label="Изменено" data-tooltip="Изменено"><Glyph name="edit" /></span> : null}<time>{formatTime(message.sentAt)}</time>{outgoing && (isDirectMessage(message) && message.localState ? <span className="message-local-state">{message.localState === "failed" ? "Не отправлено" : "В очереди"}</span> : <StatusTicks status={message.status} />)}</span>;
                 return <article key={message.id}
@@ -2254,21 +2328,23 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                       {message.text || !imageMetaId ? <p><MessageText text={message.text} disabled={selectionMode} />{plainText && !imageMetaId ? messageMeta : null}</p> : null}
                       {direct ? <QuestionOptions message={direct} outgoing={outgoing} selectionMode={selectionMode} onAnswer={answer} /> : null}
                       {!plainText && !imageMetaId ? <footer>{message.editedAt ? <span className="edited-mark" role="img" aria-label="Изменено" data-tooltip="Изменено"><Glyph name="edit" /></span> : null}<time>{formatTime(message.sentAt)}</time>{outgoing && (isDirectMessage(message) && message.localState ? <span className="message-local-state">{message.localState === "failed" ? "Не отправлено" : "В очереди"}</span> : <StatusTicks status={message.status} />)}</footer> : null}
-                      {message.reactions.length > 0 ? <div className="message-reactions" aria-label="Реакции на сообщение">
-                        {[...new Set(message.reactions.map((reaction) => reaction.emoji))].map((emoji) => {
+                      {reactionsByEmoji ? <div className="message-reactions" aria-label="Реакции на сообщение">
+                        {[...reactionsByEmoji].map(([emoji, authors]) => {
                           const label = reactionLabel(emoji);
-                          const matching = message.reactions.filter((reaction) => reaction.emoji === emoji);
-                          if (!matching.length) return null;
-                          const own = matching.some((reaction) => reaction.userId === user.id);
+                          const own = authors.includes(user.id);
                           return <button
                             key={emoji}
                             type="button"
                             className={`message-reaction ${own ? "own" : ""}`}
                             aria-pressed={own}
-                            aria-label={`${label}: ${matching.length}. ${own ? "Снять реакцию" : "Отправить реакцию"}`}
+                            aria-label={`${label}: ${authors.length}. ${own ? "Снять реакцию" : "Отправить реакцию"}`}
                             disabled={selectionMode || reactingMessageIds.includes(message.id)}
                             onClick={() => void reactToMessage(message, emoji)}
-                          ><Emoji value={emoji} decorative /><span>{matching.length}</span></button>;
+                          ><Emoji value={emoji} decorative />
+                            {authors.length > MAX_INLINE_REACTION_AVATARS ? <span>{authors.length}</span> : <span className="reaction-avatar-stack" aria-hidden="true">
+                              {authors.map((id) => <Avatar key={id} className="contact-avatar" {...reactionAuthor(id)} />)}
+                            </span>}
+                          </button>;
                         })}
                       </div> : null}
                     </div>
@@ -2279,9 +2355,8 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
             </div>
             <MessageDatePinning streamRef={messageStreamRef} scope={chatKey(selectedEntry.ref)} />
             </div>
-            {messageMenu ? (() => {
-              const target = conversation.find((message) => message.id === messageMenu.id);
-              if (!target) return null;
+            {messageMenu && menuMessage ? (() => {
+              const target = menuMessage;
               const editable = target.fromUserId === user.id && (!isDirectMessage(target) || target.kind === "text");
               return <div
                 ref={messageMenuRef}
@@ -2298,13 +2373,15 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                   }
                   const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
                   if (!keys.includes(event.key)) return;
+                  const authorList = event.currentTarget.querySelector(".reaction-details-list");
+                  if (event.target === authorList && ["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
                   event.preventDefault();
-                  const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
-                  const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+                  const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), .reaction-details-list"));
+                  const index = controls.indexOf(document.activeElement as HTMLElement);
                   const backwards = event.key === "ArrowLeft" || event.key === "ArrowUp";
-                  const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
-                    : (index + (backwards ? -1 : 1) + buttons.length) % buttons.length;
-                  buttons[next]?.focus();
+                  const next = event.key === "Home" ? 0 : event.key === "End" ? controls.length - 1
+                    : (index + (backwards ? -1 : 1) + controls.length) % controls.length;
+                  controls[next]?.focus();
                 }}
               >
                 <ReactionPicker
@@ -2313,6 +2390,17 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                   disabled={reactingMessageIds.includes(target.id)}
                   onSelect={(emoji) => void reactToMessage(target, emoji)}
                 />
+                {target.reactions.length > 0 && <ul className="reaction-details-list" role="list" aria-label="Кто отреагировал" tabIndex={0}>
+                  {target.reactions.map(({ userId, emoji }) => {
+                    const author = reactionAuthor(userId);
+                    const detail = userId === user.id ? "Вы" : author.nickname && `@${author.nickname}`;
+                    return <li key={userId}>
+                      <Avatar className="contact-avatar" {...author} />
+                      <span className="reaction-details-person"><strong>{author.name}</strong>{detail && <small>{detail}</small>}</span>
+                      <span className="reaction-details-emoji" role="img" aria-label={reactionLabel(emoji)}><Emoji value={emoji} decorative /></span>
+                    </li>;
+                  })}
+                </ul>}
                 <button type="button" role="menuitem" onClick={() => {
                   setMessageMenu(null); setEditingMessage(null); setSelectedMessageIds(null);
                   setReplyTarget({ chat: chatKey(selectedEntry.ref), id: target.id });

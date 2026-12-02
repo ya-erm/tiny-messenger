@@ -830,6 +830,18 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .outgoing .message-reaction { color: #fff; background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.25); }
 .outgoing .message-reaction.own { color: var(--green-dark-ink); background: var(--green-tint); border-color: var(--green-tint); }
 .message-reaction:disabled, .reaction-picker button:disabled { cursor: default; opacity: .65; }
+.reaction-avatar-stack { display: inline-flex; align-items: center; }
+.reaction-avatar-stack .contact-avatar { width: 22px; height: 22px; border: 1px solid var(--raised); font-size: 9px; }
+.outgoing .reaction-avatar-stack .contact-avatar { border-color: var(--green); }
+.outgoing .own .reaction-avatar-stack .contact-avatar { border-color: var(--green-tint); }
+.reaction-avatar-stack .contact-avatar + .contact-avatar { margin-inline-start: -5px; }
+.reaction-details-list { max-height: min(224px, 42dvh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin: 0 0 4px; padding: 0 6px; list-style: none; border-bottom: 1px solid var(--bubble-line); }
+.reaction-details-list li { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 6px 0; }
+.reaction-details-list li + li { border-top: 1px solid var(--line); }
+.reaction-details-list .contact-avatar { width: 32px; height: 32px; }
+.reaction-details-person { display: grid; gap: 2px; min-width: 0; flex: 1; font-size: 13px; overflow-wrap: anywhere; }
+.reaction-details-person small { color: var(--muted); font-size: 11px; }
+.reaction-details-emoji { flex: 0 0 auto; font-size: 24px; }
 .message-reaction-trigger { position: absolute; bottom: -1px; right: -38px; display: grid; place-items: center; width: 34px; height: 34px; padding: 6px; color: var(--muted); background: var(--raised); border: 1px solid var(--bubble-line); border-radius: 50%; opacity: 0; cursor: pointer; }
 .outgoing .message-reaction-trigger { right: auto; left: -38px; }
 .message-row:hover .message-reaction-trigger, .message-row:focus-within .message-reaction-trigger { opacity: 1; }
