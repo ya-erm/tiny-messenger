@@ -732,7 +732,9 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   const [showRateLimit, setShowRateLimit] = useState(false);
   const [sendCooldownSeconds, setSendCooldownSeconds] = useState(0);
   const [selectedMessageIds, setSelectedMessageIds] = useState<string[] | null>(null);
-  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  // Capture the edit target when the editor opens so sync cannot reinitialize the draft.
+  const [editingMessage, setEditingMessage] = useState<Pick<ChatMessage, "id" | "text"> | null>(null);
+  const editingMessageId = editingMessage?.id;
   const [replyTarget, setReplyTarget] = useState<{ chat: string; id: string } | null>(null);
   useEffect(() => {
     if (!selectedChat || replyTarget?.chat !== chatKey(selectedChat) || editingMessageId) setReplyTarget(null);
@@ -1077,7 +1079,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
       initialPeerSelectionHandledRef.current = true;
       setShowSettings(false);
       setSelectedMessageIds(null);
-      setEditingMessageId(null);
+      setEditingMessage(null);
       setSelectedChat(chat);
       setFocusedNotification({ chat: chatKey(chat), id: message.id, nonce: pendingNotification.nonce });
     }).catch((error: Error) => {
@@ -1864,7 +1866,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
         method: "PATCH",
         body: JSON.stringify({ text }),
       });
-      setEditingMessageId(null);
+      setEditingMessage(null);
       await refreshState();
       setNotice("Сообщение изменено");
     } catch (error) {
@@ -2074,7 +2076,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                     onClick={() => {
                       if (!editTarget.message) return;
                       setSelectedMessageIds(null);
-                      setEditingMessageId(editTarget.message.id);
+                      setEditingMessage(editTarget.message);
                     }}
                     aria-label="Изменить сообщение"
                     data-tooltip={editTarget.hint}
@@ -2312,7 +2314,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                   onSelect={(emoji) => void reactToMessage(target, emoji)}
                 />
                 <button type="button" role="menuitem" onClick={() => {
-                  setMessageMenu(null); setEditingMessageId(null); setSelectedMessageIds(null);
+                  setMessageMenu(null); setEditingMessage(null); setSelectedMessageIds(null);
                   setReplyTarget({ chat: chatKey(selectedEntry.ref), id: target.id });
                 }}><Glyph name="reply" />Ответить</button>
                 <button type="button" role="menuitem" onClick={() => {
@@ -2324,7 +2326,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                   <Glyph name="copy" />
                   Скопировать
                 </button>
-                {editable ? <button type="button" role="menuitem" onClick={() => { setMessageMenu(null); setSelectedMessageIds(null); setEditingMessageId(target.id); }}>
+                {editable ? <button type="button" role="menuitem" onClick={() => { setMessageMenu(null); setSelectedMessageIds(null); setEditingMessage(target); }}>
                   <Glyph name="edit" />
                   Изменить
                 </button> : null}
@@ -2347,9 +2349,9 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                   : { id: replyTarget.id, available: false };
               })() : null}
               onCancelReply={() => setReplyTarget(null)}
-              editing={editingMessageId ? conversation.find((message) => message.id === editingMessageId) ?? null : null}
+              editing={editingMessage && conversation.some((message) => message.id === editingMessage.id) ? editingMessage : null}
               onEdit={editMessage}
-              onCancelEdit={() => setEditingMessageId(null)}
+              onCancelEdit={() => setEditingMessage(null)}
             />
           </> : <div className="no-conversation"><span className="brand-mark big">tm</span><h2>Ваши сообщения</h2><p>Выберите диалог или добавьте контакт.</p></div>}
         </section>
@@ -2679,7 +2681,7 @@ function Composer({ chat, request, busy, sendCooldownSeconds, allowChoice, onSen
   const [kind, setKind] = useState<"text" | "choice">("text");
   const [left, setLeft] = useState("Да");
   const [right, setRight] = useState("Нет");
-  const draftRef = useRef("");
+  const draftRef = useRef<string | null>(null);
   const latestTextRef = useRef(text);
   // Not inside the setText updater: React calls updaters twice in development,
   // and the second pass would park the message text as if it were the draft.
@@ -2691,12 +2693,12 @@ function Composer({ chat, request, busy, sendCooldownSeconds, allowChoice, onSen
   // when the edit is finished or dropped.
   useEffect(() => {
     if (editing) {
-      draftRef.current = latestTextRef.current;
+      draftRef.current ??= latestTextRef.current;
       setText(editing.text);
       setKind("text");
-    } else {
+    } else if (draftRef.current !== null) {
       setText(draftRef.current);
-      draftRef.current = "";
+      draftRef.current = null;
     }
   }, [editing]);
 
