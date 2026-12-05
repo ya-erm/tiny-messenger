@@ -27,7 +27,7 @@ func (sv *Service) importDirectory(ctx context.Context, directory M) {
 		sv.transaction(ctx, false, func(tx Tx) any {
 			user := copyMap(base)
 			previous := tx.Get("users", s(user, "id"))
-			relayEnabled := len(s(sv.Config, "secondaryKey")) >= 32
+			relayEnabled := replicationRelayEnabled(sv.Config)
 			if claim := get(input, "nicknameClaim"); claim != nil && (previous == nil || !relayEnabled) {
 				tx.Put("nickname-claims", s(user, "id"), claim)
 			}
@@ -104,8 +104,8 @@ func (sv *Service) exchange(ctx context.Context, body M) M {
 	}
 	after := str(v)
 	source := s(body, "sourceId")
-	relay := len(s(sv.Config, "secondaryKey")) >= 32
-	allowedSource := source == str(or(sv.Config["peerID"], "vps-1")) || relay && source == "vps-2"
+	relay := replicationRelayEnabled(sv.Config)
+	allowedSource := len(replicationPeerKey(sv.Config, source)) >= 32 || !own(sv.Config, "peerKeys") && source == legacyReplicationPeer(sv.Config)
 	if n(body["protocolVersion"]) != 1 || !allowedSource || s(body, "targetId") != sv.ID || !isArray(body["operations"]) || len(list(body, "operations")) > 5 || own(body, "rows") && (!isArray(body["rows"]) || len(list(body, "rows"))+len(list(body, "operations")) > 5) {
 		fail(422, "invalid_peer_envelope", "Некорректный пакет репликации")
 	}
@@ -115,7 +115,7 @@ func (sv *Service) exchange(ctx context.Context, body M) M {
 	if own(body, "telemetryAcks") && (!isArray(body["telemetryAcks"]) || len(list(body, "telemetryAcks")) > 5) {
 		fail(422, "invalid_telemetry_ack", "Некорректное подтверждение")
 	}
-	if source != "vps-2" && len(list(body, "telemetryAcks")) > 0 {
+	if canAcknowledgeTelemetry(sv.Config, source) && len(list(body, "telemetryAcks")) > 0 {
 		events := A{}
 		for _, v := range list(body, "telemetryAcks") {
 			events = append(events, parseObservation(m(v)))

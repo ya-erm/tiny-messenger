@@ -2,7 +2,7 @@
 import {useEffect, useMemo, useState} from "react";
 import dynamic from "next/dynamic";
 const AdminCommunicationGraph=dynamic(()=>import("@/components/admin-communication-graph").then(module=>module.AdminCommunicationGraph));
-import {fetchChannel} from "@/lib/client-transport";
+import {fetchChannel,apiChannelLabel} from "@/lib/client-transport";
 import {AdminDateRange} from "@/components/admin-date-range";
 import {AdminActivityChart,type ChartView} from "@/components/admin-activity-chart";
 import {AdminChannelChecks} from "@/components/admin-channel-checks";
@@ -21,7 +21,7 @@ async function request<T>(path:string,signal?:AbortSignal):Promise<T> {
  const response=await fetchChannel("/api/admin/"+path,{cache:"no-store",headers:{Authorization:"Bearer "+token},signal});
  const value=await response.json();if(!response.ok||!value.ok)throw Error(value.error?.message||"Не удалось загрузить данные");return value.data;
 }
-const channel=(value:string)=>({"vps-1":"Канал 1 · pro-vm","yandex-1":"Канал 2 · ya","vps-direct":"Канал 3 · vm","vps-2":"Канал 4 · vm-2",default:"По умолчанию",auto:"Авто"}[value]||value);
+const channel=apiChannelLabel;
 const reasons:Record<string,string>={startup:"Запуск",manual:"Выбор вручную",latency:"Меньше задержка",unavailable:"Резервный канал",primary:"Основной канал", "primary-restored":"Основной восстановлен","primary-fallback":"Резерв основного",resume:"Возврат в приложение",heartbeat:"Отчёт"};
 function ago(value:string) {
  const seconds=Math.max(0,(Date.now()-Date.parse(value))/1000),relative=new Intl.RelativeTimeFormat("ru-RU",{numeric:"always"});

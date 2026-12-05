@@ -8,7 +8,8 @@ import (
 	"strings"
 )
 
-var telemetryModes = []string{"auto", "default", "vps-1", "yandex-1", "vps-direct", "vps-2"}
+func physicalChannel(value string) bool { return value != "auto" && originRE.MatchString(value) }
+
 var telemetryReasons = []string{"startup", "manual", "latency", "unavailable", "primary", "primary-restored", "primary-fallback", "heartbeat", "resume"}
 
 func parseObservation(v M) M {
@@ -17,7 +18,7 @@ func parseObservation(v M) M {
 			invalid("channel observation")
 		}
 	}
-	if !safeInteger(v["sequence"]) || n(v["sequence"]) < 1 || !validUTC(v["at"]) || !validUTC(v["receivedAt"]) || !contains(telemetryModes, s(v, "mode")) || !contains(telemetryModes, s(v, "channel")) || s(v, "channel") == "auto" || !contains(telemetryReasons, s(v, "reason")) {
+	if !safeInteger(v["sequence"]) || n(v["sequence"]) < 1 || !validUTC(v["at"]) || !validUTC(v["receivedAt"]) || s(v, "mode") != "auto" && !physicalChannel(s(v, "mode")) || !physicalChannel(s(v, "channel")) || !contains(telemetryReasons, s(v, "reason")) {
 		invalid("channel observation")
 	}
 	if _, ok := v["pwa"].(bool); !ok {

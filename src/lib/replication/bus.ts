@@ -17,6 +17,12 @@ async function settings() {
   const config = JSON.parse(await readFile(process.env.TM_REPLICATION_CONFIG,"utf8"));
   return config.bus?.enabled ? config : undefined;
 }
+async function trustedCloudPeer() {
+  const file = process.env.TM_REPLICATION_CONFIG;
+  if (!file) return;
+  const config = JSON.parse(await readFile(file, "utf8"));
+  return config.relay === true ? config.peerId : undefined;
+}
 export async function receiveBusFrame(input: unknown, directPeer?: string) {
   const config = directPeer ? undefined : await settings();
   const installationId = config?.installationId || process.env.TM_INSTALLATION_ID;
@@ -30,8 +36,9 @@ export async function receiveBusFrame(input: unknown, directPeer?: string) {
     return { accepted: true };
   }
   if (frame.kind !== "events") throw Error("Unexpected bus frame");
+  const cloudPeer = directPeer ? await trustedCloudPeer() : config?.relay === true ? config.peerId : undefined;
   await write((tx)=>ingestLocalRows(tx,installationId));
-  await write((tx)=>applyPeerEvents(tx,frame.from,frame.events,[],installationId, frame.from === "yandex-1" && (Boolean(directPeer) || config?.relay === true)),{timeout:15000});
+  await write((tx)=>applyPeerEvents(tx,frame.from,frame.events,[],installationId, frame.from === cloudPeer),{timeout:15000});
   if (!directPeer) {
     health.receivedAt = Date.now();
     health.activityAt = health.receivedAt;

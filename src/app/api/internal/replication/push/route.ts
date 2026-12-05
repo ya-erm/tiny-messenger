@@ -1,4 +1,4 @@
-import { readFastPeer } from "@/lib/replication/fast-peer";
+import { readFastPeerConfig } from "@/lib/replication/fast-peer";
 import { timingSafeEqual } from "node:crypto";
 import { ApiError, ok, readJson, route } from "@/lib/api";
 import { receiveBusFrame } from "@/lib/replication/bus";
@@ -9,10 +9,13 @@ export const POST = route(async (request) => {
     const expected = Buffer.from(secret || "");
     return expected.length >= 32 && actual.length === expected.length && timingSafeEqual(expected, actual);
   };
-  let peer = matches(process.env.TM_REPLICATION_PUSH_SECRET) ? process.env.TM_REPLICATION_PUSH_SOURCE : undefined;
-  if (!peer && actual.length >= 32 && actual.length <= 256) {
-    const config = await readFastPeer();
-    if (config && matches(config.incomingSecret)) peer = config.installationId;
+  let peer: string | undefined;
+  if (actual.length >= 32 && actual.length <= 256) {
+    const { peers, registryMode } = await readFastPeerConfig();
+    peer = peers.find(config => matches(config.incomingSecret))?.installationId;
+    if (!peer && !registryMode && matches(process.env.TM_REPLICATION_PUSH_SECRET)) {
+      peer = process.env.TM_REPLICATION_PUSH_SOURCE;
+    }
   }
   if (!peer) {
     throw new ApiError(401, "peer_unauthorized", "Недоступно");

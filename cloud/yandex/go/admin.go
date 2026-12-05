@@ -51,7 +51,7 @@ func timelineUserIDs(params url.Values) []string {
 	return ids
 }
 func timelineEvent(input M) M {
-	if input == nil || s(input, "id") == "" || utf16len(s(input, "id")) > 64 || s(input, "sessionId") == "" || utf16len(s(input, "sessionId")) > 64 || !contains([]string{"default", "vps-1", "yandex-1", "vps-direct", "vps-2"}, s(input, "channel")) || parseTime(s(input, "at")).IsZero() || parseTime(s(input, "receivedAt")).IsZero() {
+	if input == nil || s(input, "id") == "" || utf16len(s(input, "id")) > 64 || s(input, "sessionId") == "" || utf16len(s(input, "sessionId")) > 64 || !physicalChannel(s(input, "channel")) || parseTime(s(input, "at")).IsZero() || parseTime(s(input, "receivedAt")).IsZero() {
 		return nil
 	}
 	latency := input["latencyMs"]

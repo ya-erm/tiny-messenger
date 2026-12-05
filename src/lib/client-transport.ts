@@ -5,16 +5,32 @@ export const CHANNEL_EVENT = "tiny-messenger:channel";
 export const CHANNEL_CHECK_EVENT="tiny-messenger:channel-checks";
 export const CHANNEL_CHECK_INTERVAL=10*60_000;
 export const ROUTE_EVENT = "tiny-messenger:route";
-export type PhysicalChannel = "default" | "vps-1" | "yandex-1" | "vps-direct" | "vps-2";
+export type PhysicalChannel = string;
+export type ApiChannel = {id:string; name:string; alias:string; origin:string; voice?:boolean; gateway?:string};
 export type ChannelId = PhysicalChannel | "auto";
 const baseChannels = [
   { id: "default", name: "По умолчанию", alias: "default", origin: "https://api.tm.ya-erm.ru" },
-  { id: "vps-1", name: "Канал 1", alias: "pro-vm", origin: "https://ch-1.api.tm.ya-erm.ru" },
+  { id: "vps-1", name: "Канал 1", alias: "pro-vm", voice: true, origin: "https://ch-1.api.tm.ya-erm.ru" },
   { id: "yandex-1", name: "Канал 2", alias: "ya", origin: "https://ch-2.api.tm.ya-erm.ru" },
-  { id: "vps-direct", name: "Канал 3", alias: "vm", origin: "https://ch-3.api.tm.ya-erm.ru" },
+  { id: "vps-direct", name: "Канал 3", alias: "vm", voice: true, origin: "https://ch-3.api.tm.ya-erm.ru" },
 ] as const;
 const vm2Channel = { id: "vps-2", name: "Канал 4", alias: "vm-2", origin: "https://ch-4.api.tm.ya-erm.ru" } as const;
-export const API_CHANNELS = process.env.NEXT_PUBLIC_VM2_CHANNEL === "1" ? [...baseChannels, vm2Channel] : [...baseChannels];
+function configuredChannels(raw: string | undefined): ApiChannel[] | undefined {
+ if (!raw) return;
+ try {
+  const channels = JSON.parse(raw) as ApiChannel[];
+  if (!Array.isArray(channels) || channels.length > 32 || !channels.some(channel => channel?.id === "default") || new Set(channels.map(channel => channel?.id)).size !== channels.length) return;
+  const origin = (value:string) => typeof value === "string" && new URL(value).origin === value && value.startsWith("https://");
+  if (channels.every(channel => channel && /^[a-z0-9][a-z0-9-]{0,62}$/.test(channel.id) && channel.id !== "auto" && typeof channel.name === "string" && typeof channel.alias === "string" && origin(channel.origin) && (channel.gateway === undefined || origin(channel.gateway)))) return channels;
+ } catch {}
+}
+export const API_CHANNELS: readonly ApiChannel[] = configuredChannels(process.env.NEXT_PUBLIC_API_CHANNELS) ?? (process.env.NEXT_PUBLIC_VM2_CHANNEL === "1" ? [...baseChannels, vm2Channel] : [...baseChannels]);
+export function apiChannelLabel(id:string) {
+ if (id === "auto") return "Авто";
+ if (id === "default") return "Канал по умолчанию";
+ const channel = [...API_CHANNELS,...baseChannels,vm2Channel].find(item => item.id === id);
+ return channel ? `${channel.name} · ${channel.alias}` : id;
+}
 export const CHANNEL_OPTIONS = [{id:"auto",name:"Авто"},...API_CHANNELS] as const;
 export const YANDEX_GATEWAY_ORIGIN = process.env.NEXT_PUBLIC_CLOUD_API_ORIGIN || baseChannels[2].origin;
 const TOKEN_KEY="tiny-messenger:v1:token",CACHE_KEY="tiny-messenger:v1:route";
@@ -24,7 +40,8 @@ const probeRequests=new Map<string,Promise<Measurement>>(),measurementCredential
 let lastChecks:ChannelChecks|undefined,lastChecksCredential="";
 const allChecks=new Map<string,{promise:Promise<Measurement[]>;listeners:Set<(item:Measurement)=>void>;partial:Measurement[]}>();
 export function channelChecks(token=currentCredential()){return lastChecksCredential===token?lastChecks:undefined;}
-let active:PhysicalChannel|undefined,activeMode:ChannelId|undefined,activeInstallation:string|undefined,gatewayUntil=0,checkedAt=0,checkedCredential="",lastChanged=0,reason="startup",revision=0;
+let active:PhysicalChannel|undefined,activeMode:ChannelId|undefined,activeInstallation:string|undefined,checkedAt=0,checkedCredential="",lastChanged=0,reason="startup",revision=0;
+const gatewayUntil=new Map<PhysicalChannel,number>();
 let selecting:Promise<void>|undefined;
 const measurements=new Map<PhysicalChannel,Measurement>();
 export function selectedMode():ChannelId{
@@ -33,8 +50,9 @@ export function selectedMode():ChannelId{
  return "auto";
 }
 function preferred():PhysicalChannel{
- if(typeof window!=="undefined"&&process.env.NEXT_PUBLIC_VPS_MIRROR_HOST&&window.location.hostname===process.env.NEXT_PUBLIC_VPS_MIRROR_HOST)return "vps-direct";
- return STATIC_CLIENT?"yandex-1":"vps-1";
+ const direct=typeof window!=="undefined"&&process.env.NEXT_PUBLIC_VPS_MIRROR_HOST&&window.location.hostname===process.env.NEXT_PUBLIC_VPS_MIRROR_HOST;
+ const preferredId=direct?"vps-direct":STATIC_CLIENT?"yandex-1":"vps-1";
+ return API_CHANNELS.find(channel=>channel.id===preferredId)?.id || targets[0]?.id || "default";
 }
 export function selectedChannel():PhysicalChannel{
  const mode=selectedMode();if(mode!=="auto"&&mode!=="default")return mode;
@@ -55,17 +73,18 @@ export function channelUrl(path:string,channel:ChannelId=selectedChannel()):stri
  if(!path.startsWith("/api/"))throw Error("Ожидался путь API Messenger");
  if(/^\/api\/(?:rtc|realtime|integrations|push)(?:\/|$)/.test(path))channel=voiceChannel();
  const physical=channel==="auto"?selectedChannel():channel;
- const target=API_CHANNELS.find(c=>c.id===physical)!;
+ const target=API_CHANNELS.find(c=>c.id===physical) ?? API_CHANNELS[0];
  if(typeof window!=="undefined"&&["localhost","127.0.0.1"].includes(window.location.hostname)&&target.id!=="yandex-1")return path;
  return target.origin+path;
 }
 function signal(init:RequestInit,ms:number){return init.signal?AbortSignal.any([init.signal,AbortSignal.timeout(ms)]):AbortSignal.timeout(ms);}
 async function raw(path:string,init:RequestInit,channel:PhysicalChannel,timeout=8000,onRoute?:(route:"primary"|"gateway")=>void){
  const bounded={...init,signal:signal(init,timeout)},url=channelUrl(path,channel);
- if(channel!=="yandex-1"){onRoute?.("primary");return fetch(url,bounded);}
- if(gatewayUntil>Date.now()){onRoute?.("gateway");return fetch(YANDEX_GATEWAY_ORIGIN+path,bounded);}
+ const gateway=API_CHANNELS.find(item=>item.id===channel)?.gateway || (channel==="yandex-1"?YANDEX_GATEWAY_ORIGIN:undefined);
+ if(!gateway){onRoute?.("primary");return fetch(url,bounded);}
+ if((gatewayUntil.get(channel)||0)>Date.now()){onRoute?.("gateway");return fetch(gateway+path,bounded);}
  try{onRoute?.("primary");return await fetch(url,{...bounded,signal:AbortSignal.any([bounded.signal,AbortSignal.timeout(Math.min(1000,timeout))])});}
- catch(error){if(init.signal?.aborted||bounded.signal.aborted)throw error;if(!retrySafe(path,init)){gatewayUntil=Date.now()+300000;throw error;}onRoute?.("gateway");const response=await fetch(YANDEX_GATEWAY_ORIGIN+path,bounded);gatewayUntil=Date.now()+300000;return response;}
+ catch(error){if(init.signal?.aborted||bounded.signal.aborted)throw error;if(!retrySafe(path,init)){gatewayUntil.set(channel,Date.now()+300000);throw error;}onRoute?.("gateway");const response=await fetch(gateway+path,bounded);gatewayUntil.set(channel,Date.now()+300000);return response;}
 }
 function currentCredential(){try{return localStorage.getItem(TOKEN_KEY)||"";}catch{return "";}}
 export function probeChannel(channel:PhysicalChannel,token=currentCredential(),reuseFreshMs=0):Promise<Measurement>{
@@ -96,7 +115,8 @@ async function ensureRoute(force=false,excluded?:PhysicalChannel,credential=curr
    if(main.ok){checkedAt=Date.now();checkedCredential=credential;select("default",active&&active!=="default"?"primary-restored":"primary");return;}
   }
   const results:Measurement[]=[];let found!:()=>void;const firstGood=new Promise<void>(resolve=>{found=resolve;});
-  const probes=targets.filter(t=>t.id!==excluded).map(t=>probeChannel(t.id,credential,force?0:30000).then(result=>{results.push(result);if(result.ok)found();}));
+  const candidates=mode==="auto"&&!targets.length?API_CHANNELS:targets;
+  const probes=candidates.filter(t=>t.id!==excluded).map(t=>probeChannel(t.id,credential,force?0:30000).then(result=>{results.push(result);if(result.ok)found();}));
   await Promise.race([Promise.all(probes),firstGood.then(()=>new Promise(resolve=>setTimeout(resolve,250)))]);
   if(selectedMode()!==mode)return;
   const good=results.filter(m=>m.ok).sort((a,b)=>a.latencyMs!-b.latencyMs!);
@@ -128,8 +148,10 @@ function retrySafe(path:string,init:RequestInit){
  return path==="/api/auth/yandex/finish"&&typeof body.proof==="string"&&typeof body.verifier==="string"||path==="/api/mutations"&&typeof body.operationId==="string"||path==="/api/auth/register"&&typeof body.clientRequestId==="string"&&typeof body.registrationToken==="string"||path==="/api/me/token"&&typeof body.operationId==="string"&&typeof body.replacementToken==="string"||path==="/api/client/telemetry"&&typeof body.id==="string";
 }
 function voiceChannel():PhysicalChannel{
- const selected=selectedChannel();if(["vps-1","vps-direct"].includes(selected))return selected;
- const candidates=["vps-1","vps-direct"] as const;return [...candidates].filter(c=>measurements.get(c)?.ok).sort((a,b)=>(measurements.get(a)?.latencyMs||Infinity)-(measurements.get(b)?.latencyMs||Infinity))[0]||"vps-1";
+ const selected=selectedChannel();
+ const candidates=API_CHANNELS.filter(channel=>channel.voice).map(channel=>channel.id);
+ if(candidates.includes(selected))return selected;
+ return candidates.filter(c=>measurements.get(c)?.ok).sort((a,b)=>(measurements.get(a)?.latencyMs??Infinity)-(measurements.get(b)?.latencyMs??Infinity))[0]||candidates[0]||"default";
 }
 export async function fetchChannel(path:string,init:RequestInit={},explicit?:ChannelId):Promise<Response>{
  const pinned=/^\/api\/(?:rtc|realtime|integrations|push)(?:\/|$)/.test(path);

@@ -1,15 +1,15 @@
-import type {ChannelChecks} from "../replication/telemetry-protocol";
+import {isPhysicalChannel,type ChannelChecks} from "../replication/telemetry-protocol";
 import {ApiError} from "@/lib/api";
 import type {AdminRange} from "./time";
 export const TIMELINE_CHANNELS=["default","vps-1","yandex-1","vps-direct","vps-2"] as const;
-export type TimelineChannel=typeof TIMELINE_CHANNELS[number];
+export type TimelineChannel=string;
 export interface TimelineEvent{id:string;at:string;receivedAt:string;sessionId:string;channel:TimelineChannel;reason:string;latencyMs:number|null;delayed:boolean;appVersion?:string|null;checks?:ChannelChecks}
 export interface TimelineDevice{deviceId:string;browser:string;platform:string;origin:string;pwa:boolean;events:TimelineEvent[];truncated?:boolean}
 export interface TimelineUser{id:string;devices:TimelineDevice[]}
 export interface TimelineData{users:TimelineUser[];truncated:boolean;generatedAt:string}
 export function timelineUsers(params:URLSearchParams){const ids=(params.get("users")||"").split(",").filter(Boolean);if(ids.length<1||ids.length>20||new Set(ids).size!==ids.length||ids.some(id=>!/^[0-9a-f-]{36}$/.test(id)))throw new ApiError(422,"invalid_timeline_users","Выберите от 1 до 20 пользователей");return ids;}
 function eventOf(input:any):TimelineEvent|null{
- if(!input||typeof input.id!=="string"||input.id.length>64||typeof input.sessionId!=="string"||input.sessionId.length>64||!TIMELINE_CHANNELS.includes(input.channel)||!Number.isFinite(Date.parse(input.at))||!Number.isFinite(Date.parse(input.receivedAt)))return null;
+ if(!input||typeof input.id!=="string"||input.id.length>64||typeof input.sessionId!=="string"||input.sessionId.length>64||!isPhysicalChannel(input.channel)||!Number.isFinite(Date.parse(input.at))||!Number.isFinite(Date.parse(input.receivedAt)))return null;
  return {id:input.id,at:input.at,receivedAt:input.receivedAt,sessionId:input.sessionId,channel:input.channel,reason:String(input.reason||"").slice(0,64),appVersion:typeof input.appVersion==="string"?input.appVersion.slice(0,64):null,latencyMs:Number.isInteger(input.latencyMs)?input.latencyMs:null,...(input.checks?{checks:input.checks}:{}),delayed:Math.abs(Date.parse(input.at)-Date.parse(input.receivedAt))>120000};
 }
 export function timelineDevice(device:any,range:AdminRange):TimelineDevice{
@@ -49,7 +49,9 @@ export function evidenceSegments(events:TimelineEvent[],range:AdminRange){
 }
 export function channelDistribution(users:TimelineUser[],range:AdminRange,now=Date.now()){
  const asOf=Math.min(now,Date.parse(range.to)),since=Math.max(Date.parse(range.from),asOf-20*60000);
- const result=TIMELINE_CHANNELS.map(channel=>({channel,users:new Set<string>(),devices:new Set<string>(),sessions:0}));
+ const allChannels=new Set<string>(TIMELINE_CHANNELS);
+ for(const user of users)for(const device of user.devices)for(const event of device.events)allChannels.add(event.channel);
+ const result=[...allChannels].map(channel=>({channel,users:new Set<string>(),devices:new Set<string>(),sessions:0}));
  for(const user of users)for(const device of user.devices){const latest=new Map<string,TimelineEvent>();for(const event of device.events){const at=Date.parse(event.at);if(!event.delayed&&at>=since&&at<=asOf&&(!latest.has(event.sessionId)||event.at>latest.get(event.sessionId)!.at))latest.set(event.sessionId,event);}for(const event of latest.values()){const item=result.find(item=>item.channel===event.channel)!;item.users.add(user.id);item.devices.add(user.id+":"+device.deviceId);item.sessions++;}}
  return result.map(item=>({channel:item.channel,users:item.users.size,devices:item.devices.size,sessions:item.sessions}));
 }

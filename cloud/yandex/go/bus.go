@@ -214,7 +214,10 @@ func (sv *Service) consumeFrames(ctx context.Context, inputs A) M {
 	}
 	peers := []string{}
 	for _, v := range list(config, "targets") {
-		peers = append(peers, s(m(v), "installationId"))
+		peer := s(m(v), "installationId")
+		if !own(sv.Config, "peerKeys") || len(replicationPeerKey(sv.Config, peer)) >= 32 {
+			peers = append(peers, peer)
+		}
 	}
 	pings := []M{}
 	for _, input := range inputs {

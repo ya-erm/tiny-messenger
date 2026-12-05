@@ -32,7 +32,9 @@ export function startFastPeer(upstream, server) {
     });
   };
   void readFile(file, "utf8").then(raw => {
-    if (controller.signal.aborted || !JSON.parse(raw).fastPeer) return;
+    const config = JSON.parse(raw);
+    const peers = config.fastPeers ?? (config.fastPeer ? [config.fastPeer] : []);
+    if (controller.signal.aborted || !peers.some(peer => peer.outgoingSecret)) return;
     server.on("request", afterMessageWrite);
     timer = setInterval(() => void tick(), 2000);
     timer.unref();

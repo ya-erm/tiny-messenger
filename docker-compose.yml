@@ -29,6 +29,7 @@ services:
       TASKS_ORIGIN: ${TASKS_ORIGIN:-https://tasks.ya-erm.ru}
       TASKS_INTEGRATION_SECRET_FILE: ${TASKS_INTEGRATION_SECRET_FILE:-}
       DATABASE_URL: file:/app/data/messenger.db
+      TM_INSTALLATION_STATE: ${TM_INSTALLATION_STATE:-active}
       TM_REPLICATION_CONFIG: ${TM_REPLICATION_CONFIG:-}
       MESSENGER_REALTIME_FILE: /app/data/realtime.json
       RATE_LIMIT_PUBLIC: 120

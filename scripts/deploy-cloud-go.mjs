@@ -1,5 +1,5 @@
 // Default: create an isolated tag. Production is changed only with --promote.
-import {readFile,writeFile} from 'node:fs/promises';
+import {readFile,stat,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {serviceAccountCredentials,cloudApi} from './yandex-auth.mjs';
@@ -13,11 +13,20 @@ const save=()=>writeFile(progressFile,JSON.stringify(progress,null,2),{mode:0o60
 async function complete(value){const started=Date.now();while(!value.done){if(Date.now()-started>660000)throw Error('Cloud build still running; inspect the saved operation before retrying');await new Promise(r=>setTimeout(r,3000));value=await api('https://operation.api.cloud.yandex.net/operations/'+value.id);}if(value.error)throw Error(value.error.message);return value.response;}
 const mode=process.argv[2]||'--candidate';
 if(mode==='--candidate'){
+ const args=process.argv.slice(3);
+ let peerEnvironment={};
+ if(args.length){
+  if(args.length!==2||args[0]!=='--peer-env')throw Error('Use --candidate [--peer-env FILE]');
+  if((await stat(args[1])).mode&0o077)throw Error('Peer environment file must be private');
+  const required=['TM_INSTALLATION_ID','TM_INSTALLATION_STATE','TM_REPLICATION_PEERS','TM_TELEMETRY_ACK_PEER','TM_BUS_CONFIG'];
+  peerEnvironment=JSON.parse(await readFile(args[1],'utf8').catch(()=>'{ }'));
+  if(!peerEnvironment||Object.keys(peerEnvironment).length!==required.length||required.some(key=>typeof peerEnvironment[key]!=='string'))throw Error('Invalid peer environment');
+ }
  const current=await api(base+'versions/'+deployment.functionVersionId);
  if(!['nodejs22','golang123'].includes(current.runtime)||!current.tags?.includes('prototype'))throw Error('Saved production version differs from the live tag');
  const content=await readFile(new URL('../cloud/yandex/dist/function-go.zip',import.meta.url));
  progress={nodeVersionId:current.runtime==='nodejs22'?current.id:progress.nodeVersionId,previousVersionId:current.id,functionId:current.functionId,archiveSHA256:createHash('sha256').update(content).digest('hex'),startedAt:new Date().toISOString()};await save();
- const operation=await api(base+'versions',{method:'POST',body:{functionId:current.functionId,runtime:'golang123',entrypoint:'index.Handler',resources:current.resources,executionTimeout:current.executionTimeout,serviceAccountId:current.serviceAccountId,environment:current.environment,content:content.toString('base64'),tag:['go-canary'],concurrency:'1',logOptions:current.logOptions}});
+ const operation=await api(base+'versions',{method:'POST',body:{functionId:current.functionId,runtime:'golang123',entrypoint:'index.Handler',resources:current.resources,executionTimeout:current.executionTimeout,serviceAccountId:current.serviceAccountId,environment:{...current.environment,...peerEnvironment},content:content.toString('base64'),tag:['go-canary'],concurrency:'1',logOptions:current.logOptions}});
  progress.operationId=operation.id;await save();const version=await complete(operation);progress.goVersionId=version.id;progress.builtAt=new Date().toISOString();await save();
  await complete(await api(base+'functions/'+current.functionId+':setScalingPolicy',{method:'POST',body:{tag:'go-canary',provisionedInstancesCount:'0',zoneInstancesLimit:'1',zoneRequestsLimit:'1'}}));
  console.log(JSON.stringify({status:'candidate-ready',runtime:'golang123',memoryMiB:256,productionChanged:false}));

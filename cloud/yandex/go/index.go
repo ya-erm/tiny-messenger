@@ -30,7 +30,12 @@ func productionConfig() M {
 		}
 	}
 	v := M{"clientId": os.Getenv("YANDEX_OAUTH_CLIENT_ID"), "clientSecret": os.Getenv("YANDEX_OAUTH_CLIENT_SECRET"), "sessionKey": os.Getenv("TM_WEB_SESSION_SECRET"), "origins": toA(origins), "allowedOrigins": os.Getenv("TM_ALLOWED_ORIGINS"), "peerID": env("TM_REPLICATION_PEER", "vps-1"), "replicationSecret": os.Getenv("TM_REPLICATION_SECRET"), "adminIDs": os.Getenv("TM_ADMIN_USER_IDS")}
+	v["installationState"] = os.Getenv("TM_INSTALLATION_STATE")
 	v["secondaryKey"] = os.Getenv("TM_SECONDARY_REPLICATION_KEY")
+	if raw, present := os.LookupEnv("TM_REPLICATION_PEERS"); present {
+		v["peerKeys"] = decode(raw)
+		v["telemetryAckPeer"] = os.Getenv("TM_TELEMETRY_ACK_PEER")
+	}
 	if raw := os.Getenv("TM_BUS_CONFIG"); raw != "" {
 		v["bus"] = decode(raw)
 	}
@@ -160,13 +165,17 @@ func handleHTTP(ctx context.Context, event, config M, id string, provider func()
 	for k, v := range get(event, "queryStringParameters") {
 		query.Set(k, str(v))
 	}
+	state := s(config, "installationState")
+	if (state == "draining" || state == "retired") && !strings.HasPrefix(path, "/api/internal/") && path != "/api/health" && path != "/api/version" {
+		fail(503, "installation_draining", "Этот канал выводится из работы")
+	}
 	if method == "GET" {
 		switch path {
 		case "/api/health":
 			respond(200, M{"status": "healthy", "apiVersion": 1, "installationId": id, "time": now()})
 			return
 		case "/api/transport":
-			respond(200, M{"installationId": id, "protocolVersion": 1, "rowReplicationVersion": 1, "mutationTypes": mutationTypes, "capabilities": capabilities, "voice": false, "files": true, "replication": s(config, "replicationSecret") != ""})
+			respond(200, M{"installationId": id, "protocolVersion": 1, "rowReplicationVersion": 1, "mutationTypes": mutationTypes, "capabilities": capabilities, "voice": false, "files": true, "replication": s(config, "replicationSecret") != "" || len(get(config, "peerKeys")) > 0})
 			return
 		case "/api/config":
 			respond(200, M{"apiVersion": 1, "limits": limits, "suggestedNames": A{}})
@@ -176,11 +185,7 @@ func handleHTTP(ctx context.Context, event, config M, id string, provider func()
 	if method == "POST" && strings.HasPrefix(path, "/api/internal/replication/") {
 		if path == "/api/internal/replication/exchange" {
 			body := parseBody(event, 512*1024)
-			key := s(config, "replicationSecret")
-			if s(body, "sourceId") == "vps-2" {
-				key = s(config, "secondaryKey")
-			}
-			authorizePeer(headers, key)
+			authorizePeer(headers, replicationPeerKey(config, s(body, "sourceId")))
 			sv := provider()
 			data := sv.exchange(ctx, body)
 			changed := b(data, "relayChanged")
@@ -193,9 +198,9 @@ func handleHTTP(ctx context.Context, event, config M, id string, provider func()
 			respond(200, data)
 			return
 		}
-		authorizePeer(headers, s(config, "replicationSecret"))
 		if path == "/api/internal/replication/events" {
 			body := parseBody(event, 256*1024)
+			authorizePeer(headers, replicationPeerKey(config, s(body, "from")))
 			respond(200, provider().consumeFrames(ctx, A{body}))
 			return
 		}

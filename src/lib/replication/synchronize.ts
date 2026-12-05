@@ -131,7 +131,7 @@ async function synchronize() {
     if (BigInt(cursor) !== previous) throw Error("Invalid peer acknowledgement");
     await write(async (tx) => {
       if(data.telemetry!==undefined&&(!Array.isArray(data.telemetry)||data.telemetry.length>5))throw Error("Invalid peer telemetry");
-      await applyPeerEvents(tx, config.peerId, [...data.events,...(data.telemetry||[]).map((observation:any)=>({type:"telemetry",observation}))], data.users, config.installationId, config.relay === true && config.peerId === "yandex-1");
+      await applyPeerEvents(tx, config.peerId, [...data.events,...(data.telemetry||[]).map((observation:any)=>({type:"telemetry",observation}))], data.users, config.installationId, config.relay === true);
       await acknowledgeObservations(identityStore(tx),local.telemetry);
       state.telemetryAcks=data.telemetry||[];
       if (rowChanges.length) state.rowSeq = rowChanges.at(-1)!.seq;

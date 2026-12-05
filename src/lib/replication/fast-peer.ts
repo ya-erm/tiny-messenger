@@ -11,18 +11,20 @@ import { makeBusFrame, BUS_BATCH } from "../../../scripts/replication-bus/format
 type FastPeer = {
   self: string;
   installationId: string;
-  url: string;
-  ip: string;
-  incomingSecret: string;
-  outgoingSecret: string;
-  start: { native: number; rows: number };
+  url?: string;
+  ip?: string;
+  incomingSecret?: string;
+  outgoingSecret?: string;
+  start?: { native: number; rows: number };
 };
 
-export async function readFastPeer(): Promise<FastPeer | undefined> {
+export async function readFastPeerConfig(): Promise<{ peers: FastPeer[]; registryMode: boolean }> {
   const file = process.env.TM_REPLICATION_CONFIG;
-  if (!file) return;
+  if (!file) return { peers: [], registryMode: false };
   const config = JSON.parse(await readFile(file, "utf8"));
-  if (config.fastPeer) return { ...config.fastPeer, self: config.installationId };
+  // An explicit empty list revokes all old direct routes.
+  const peers = config.fastPeers ?? (config.fastPeer ? [config.fastPeer] : []);
+  return { registryMode: Array.isArray(config.fastPeers), peers: peers.map((peer: Omit<FastPeer, "self">) => ({ ...peer, self: config.installationId })) };
 }
 
 let publishing: Promise<unknown> | undefined;
@@ -33,9 +35,19 @@ export function publishFastPeer() {
   return publishing;
 }
 
+let offset = 0;
 async function publish() {
-  const peer = await readFastPeer();
-  if (!peer) return { enabled: false };
+  const peers = (await readFastPeerConfig()).peers.filter(peer => peer.url && peer.ip && peer.outgoingSecret && peer.start);
+  if (!peers.length) return { enabled: false };
+  const count = Math.min(3, peers.length);
+  const batch = Array.from({length:count}, (_, index) => peers[(offset+index)%peers.length]);
+  offset = (offset+count)%peers.length;
+  const results = await Promise.allSettled(batch.map(sendToPeer));
+  return { enabled: true, attempted: count, delivered: results.filter(result => result.status === "fulfilled" && result.value.delivered).length };
+}
+
+async function sendToPeer(peer: FastPeer) {
+  if (!peer.url || !peer.ip || !peer.outgoingSecret || !peer.start) return { delivered: false };
   const key = "fast-peer:outgoing:" + peer.installationId;
   const previous = await read(db => db.replicationState.findUnique({ where: { key } }));
   const cursor = previous ? JSON.parse(previous.body) : peer.start;

@@ -3,7 +3,7 @@ package main
 import "sort"
 
 func parseChannelChecks(input M) M {
-	if input == nil || !validUTC(input["at"]) || !contains([]string{"startup", "periodic", "resume", "settings", "manual", "failover"}, s(input, "reason")) || !isArray(input["results"]) || len(list(input, "results")) < 1 || len(list(input, "results")) > 5 {
+	if input == nil || !validUTC(input["at"]) || !contains([]string{"startup", "periodic", "resume", "settings", "manual", "failover"}, s(input, "reason")) || !isArray(input["results"]) || len(list(input, "results")) < 1 || len(list(input, "results")) > 32 {
 		invalid("channel checks")
 	}
 	seen := map[string]bool{}
@@ -13,7 +13,7 @@ func parseChannelChecks(input M) M {
 		_, boolean := item["ok"].(bool)
 		_, errString := item["error"].(string)
 		validError := item["error"] == nil || errString && contains([]string{"network", "timeout", "http", "invalid-response"}, s(item, "error"))
-		if item == nil || !own(item, "latencyMs") || !own(item, "status") || !own(item, "error") || !contains([]string{"default", "vps-1", "yandex-1", "vps-direct", "vps-2"}, s(item, "channel")) || seen[s(item, "channel")] || !boolean || !validUTC(item["at"]) || item["latencyMs"] != nil && (!safeInteger(item["latencyMs"]) || n(item["latencyMs"]) < 0 || n(item["latencyMs"]) > 120000) || item["status"] != nil && (!safeInteger(item["status"]) || n(item["status"]) < 100 || n(item["status"]) > 599) || !validError || !contains([]string{"primary", "gateway"}, s(item, "route")) || b(item, "ok") && (item["error"] != nil || item["latencyMs"] == nil) {
+		if item == nil || !own(item, "latencyMs") || !own(item, "status") || !own(item, "error") || !physicalChannel(s(item, "channel")) || seen[s(item, "channel")] || !boolean || !validUTC(item["at"]) || item["latencyMs"] != nil && (!safeInteger(item["latencyMs"]) || n(item["latencyMs"]) < 0 || n(item["latencyMs"]) > 120000) || item["status"] != nil && (!safeInteger(item["status"]) || n(item["status"]) < 100 || n(item["status"]) > 599) || !validError || !contains([]string{"primary", "gateway"}, s(item, "route")) || b(item, "ok") && (item["error"] != nil || item["latencyMs"] == nil) {
 			invalid("channel check")
 		}
 		seen[s(item, "channel")] = true
