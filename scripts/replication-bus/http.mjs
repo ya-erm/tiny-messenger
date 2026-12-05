@@ -1,4 +1,5 @@
 import {Agent, request} from "node:https";
+import {isIP} from "node:net";
 import {Readable} from "node:stream";
 
 // Only replication requests opt into this CONNECT proxy. TLS is still
@@ -15,6 +16,29 @@ export function replicationFetch(proxy) {
     agent = new Agent({keepAlive:true,maxSockets:4,proxyEnv:{HTTPS_PROXY:address.href,NO_PROXY:""}});
     agents.set(address.href, agent);
   }
+  return httpsFetch(agent);
+}
+
+export function directReplicationFetch(ip) {
+  const family = isIP(ip);
+  if (!family) throw Error("Invalid direct replication address");
+  const key = "direct:" + ip;
+  let agent = agents.get(key);
+  if (!agent) {
+    agent = new Agent({
+      keepAlive:true,
+      maxSockets:2,
+      lookup(_hostname, options, done) {
+        if (options.all) done(null, [{address:ip,family}]);
+        else done(null, ip, family);
+      },
+    });
+    agents.set(key, agent);
+  }
+  return httpsFetch(agent);
+}
+
+function httpsFetch(agent) {
   return async (input, options={}) => {
     const target = new URL(input);
     if (target.protocol !== "https:" || target.username || target.password) throw Error("Replication requires HTTPS");

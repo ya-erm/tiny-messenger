@@ -32,8 +32,10 @@ export async function receiveBusFrame(input: unknown, directPeer?: string) {
   if (frame.kind !== "events") throw Error("Unexpected bus frame");
   await write((tx)=>ingestLocalRows(tx,installationId));
   await write((tx)=>applyPeerEvents(tx,frame.from,frame.events,[],installationId, frame.from === "yandex-1" && (Boolean(directPeer) || config?.relay === true)),{timeout:15000});
-  health.receivedAt = Date.now();
-  health.activityAt = health.receivedAt;
+  if (!directPeer) {
+    health.receivedAt = Date.now();
+    health.activityAt = health.receivedAt;
+  }
   return { accepted: true, operations: frame.events.length };
 }
 export function publishLocalBus() {

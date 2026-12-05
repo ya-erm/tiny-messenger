@@ -3,6 +3,7 @@ import { startBusListener } from "./replication-bus/listener.mjs";
 import { createServer } from "node:http";
 
 import next from "next";
+import { startFastPeer } from "./replication-fast-peer.mjs";
 import { startReplication } from "./replication-pump.mjs";
 
 import { RealtimeService } from "./realtime-service.mjs";
@@ -78,6 +79,7 @@ if (listenError) {
 console.log(`Tiny Messenger listening on http://${hostname}:${port} (WebSocket: /ws)`);
 const stopBus = startBusListener(upstream);
 const stopReplication = startReplication(upstream);
+const stopFastPeer = startFastPeer(upstream, server);
 const stopAttachmentCleanup = startAttachmentCleanup(upstream);
 const stopMessagePushDispatch = startMessagePushDispatch(upstream);
 
@@ -88,6 +90,7 @@ async function shutdown(signal) {
   stopping = true;
   stopBus();
   stopReplication();
+  stopFastPeer();
   stopAttachmentCleanup();
   stopMessagePushDispatch();
   console.log(`Received ${signal}, shutting down`);
