@@ -5,16 +5,18 @@ export const CHANNEL_EVENT = "tiny-messenger:channel";
 export const CHANNEL_CHECK_EVENT="tiny-messenger:channel-checks";
 export const CHANNEL_CHECK_INTERVAL=10*60_000;
 export const ROUTE_EVENT = "tiny-messenger:route";
-export type PhysicalChannel = "default" | "vps-1" | "yandex-1" | "vps-direct";
+export type PhysicalChannel = "default" | "vps-1" | "yandex-1" | "vps-direct" | "vps-2";
 export type ChannelId = PhysicalChannel | "auto";
-export const API_CHANNELS = [
+const baseChannels = [
   { id: "default", name: "По умолчанию", alias: "default", origin: "https://api.tm.ya-erm.ru" },
   { id: "vps-1", name: "Канал 1", alias: "pro-vm", origin: "https://ch-1.api.tm.ya-erm.ru" },
   { id: "yandex-1", name: "Канал 2", alias: "ya", origin: "https://ch-2.api.tm.ya-erm.ru" },
   { id: "vps-direct", name: "Канал 3", alias: "vm", origin: "https://ch-3.api.tm.ya-erm.ru" },
 ] as const;
+const vm2Channel = { id: "vps-2", name: "Канал 4", alias: "vm-2", origin: "https://ch-4.api.tm.ya-erm.ru" } as const;
+export const API_CHANNELS = process.env.NEXT_PUBLIC_VM2_CHANNEL === "1" ? [...baseChannels, vm2Channel] : [...baseChannels];
 export const CHANNEL_OPTIONS = [{id:"auto",name:"Авто"},...API_CHANNELS] as const;
-export const YANDEX_GATEWAY_ORIGIN = process.env.NEXT_PUBLIC_CLOUD_API_ORIGIN || API_CHANNELS[2].origin;
+export const YANDEX_GATEWAY_ORIGIN = process.env.NEXT_PUBLIC_CLOUD_API_ORIGIN || baseChannels[2].origin;
 const TOKEN_KEY="tiny-messenger:v1:token",CACHE_KEY="tiny-messenger:v1:route";
 const targets=API_CHANNELS.filter(c=>c.id!=="default");
 export type Measurement={channel:PhysicalChannel;ok:boolean;latencyMs:number;installationId?:string;status?:number;error:"network"|"timeout"|"http"|"invalid-response"|null;route:"primary"|"gateway";at:string};

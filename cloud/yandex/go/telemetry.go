@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-var telemetryModes = []string{"auto", "default", "vps-1", "yandex-1", "vps-direct"}
+var telemetryModes = []string{"auto", "default", "vps-1", "yandex-1", "vps-direct", "vps-2"}
 var telemetryReasons = []string{"startup", "manual", "latency", "unavailable", "primary", "primary-restored", "primary-fallback", "heartbeat", "resume"}
 
 func parseObservation(v M) M {

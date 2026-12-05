@@ -25,6 +25,7 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_APP_VERSION: version,
     NEXT_PUBLIC_STATIC_CLIENT: "0",
     NEXT_PUBLIC_VPS_MIRROR_HOST: process.env.NEXT_PUBLIC_VPS_MIRROR_HOST || "",
+    NEXT_PUBLIC_VM2_CHANNEL: process.env.NEXT_PUBLIC_VM2_CHANNEL || "",
     NEXT_PUBLIC_CLOUD_API_ORIGIN: process.env.NEXT_PUBLIC_CLOUD_API_ORIGIN || "",
   },
 };

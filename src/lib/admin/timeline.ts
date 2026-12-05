@@ -1,7 +1,7 @@
 import type {ChannelChecks} from "../replication/telemetry-protocol";
 import {ApiError} from "@/lib/api";
 import type {AdminRange} from "./time";
-export const TIMELINE_CHANNELS=["default","vps-1","yandex-1","vps-direct"] as const;
+export const TIMELINE_CHANNELS=["default","vps-1","yandex-1","vps-direct","vps-2"] as const;
 export type TimelineChannel=typeof TIMELINE_CHANNELS[number];
 export interface TimelineEvent{id:string;at:string;receivedAt:string;sessionId:string;channel:TimelineChannel;reason:string;latencyMs:number|null;delayed:boolean;appVersion?:string|null;checks?:ChannelChecks}
 export interface TimelineDevice{deviceId:string;browser:string;platform:string;origin:string;pwa:boolean;events:TimelineEvent[];truncated?:boolean}

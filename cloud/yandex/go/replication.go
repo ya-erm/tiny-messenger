@@ -26,10 +26,16 @@ func (sv *Service) importDirectory(ctx context.Context, directory M) {
 		base := nonnull(input, "id", "name", "nickname", "avatarUrl", "avatarBackground", "tokenHash", "createdAt", "updatedAt")
 		sv.transaction(ctx, false, func(tx Tx) any {
 			user := copyMap(base)
-			if claim := get(input, "nicknameClaim"); claim != nil {
+			previous := tx.Get("users", s(user, "id"))
+			relayEnabled := len(s(sv.Config, "secondaryKey")) >= 32
+			if claim := get(input, "nicknameClaim"); claim != nil && (previous == nil || !relayEnabled) {
 				tx.Put("nickname-claims", s(user, "id"), claim)
 			}
-			previous := tx.Get("users", s(user, "id"))
+			if relayEnabled && previous != nil {
+				// Once a user exists, only versioned operations may replace profile
+				// fields or credentials. A lagging replica carries older snapshots.
+				user = copyMap(previous)
+			}
 			identity := tx.Get("identity-state", s(user, "id"))
 			if previous != nil && get(identity, "token") != nil {
 				user["tokenHash"] = previous["tokenHash"]
@@ -97,7 +103,10 @@ func (sv *Service) exchange(ctx context.Context, body M) M {
 		fail(422, "invalid_peer_cursor", "Некорректный курсор")
 	}
 	after := str(v)
-	if n(body["protocolVersion"]) != 1 || s(body, "sourceId") != str(or(sv.Config["peerID"], "vps-1")) || s(body, "targetId") != sv.ID || !isArray(body["operations"]) || len(list(body, "operations")) > 5 || own(body, "rows") && (!isArray(body["rows"]) || len(list(body, "rows"))+len(list(body, "operations")) > 5) {
+	source := s(body, "sourceId")
+	relay := len(s(sv.Config, "secondaryKey")) >= 32
+	allowedSource := source == str(or(sv.Config["peerID"], "vps-1")) || relay && source == "vps-2"
+	if n(body["protocolVersion"]) != 1 || !allowedSource || s(body, "targetId") != sv.ID || !isArray(body["operations"]) || len(list(body, "operations")) > 5 || own(body, "rows") && (!isArray(body["rows"]) || len(list(body, "rows"))+len(list(body, "operations")) > 5) {
 		fail(422, "invalid_peer_envelope", "Некорректный пакет репликации")
 	}
 	if len(list(body, "rows")) > 0 && n(body["rowProtocolVersion"]) != 1 {
@@ -106,7 +115,7 @@ func (sv *Service) exchange(ctx context.Context, body M) M {
 	if own(body, "telemetryAcks") && (!isArray(body["telemetryAcks"]) || len(list(body, "telemetryAcks")) > 5) {
 		fail(422, "invalid_telemetry_ack", "Некорректное подтверждение")
 	}
-	if len(list(body, "telemetryAcks")) > 0 {
+	if source != "vps-2" && len(list(body, "telemetryAcks")) > 0 {
 		events := A{}
 		for _, v := range list(body, "telemetryAcks") {
 			events = append(events, parseObservation(m(v)))
@@ -116,14 +125,39 @@ func (sv *Service) exchange(ctx context.Context, body M) M {
 	if own(body, "telemetry") && (!isArray(body["telemetry"]) || len(list(body, "telemetry")) > 5) {
 		fail(422, "invalid_telemetry_batch", "Некорректный пакет устройств")
 	}
+	changed := false
 	if directory := get(body, "directory"); directory != nil {
+		if relay && n(body["relayProtocolVersion"]) == 1 {
+			// Contact versions travel separately. Whole snapshots from independent
+			// installations cannot safely overwrite each other.
+			directory = merge(directory, M{"contacts": A{}})
+		}
 		sv.importDirectory(ctx, directory)
+		if relay {
+			changed = sv.relayDirectory(ctx, directory)
+		}
+	}
+	if own(body, "contactOps") {
+		if !relay || !isArray(body["contactOps"]) || len(list(body, "contactOps")) > 5 {
+			fail(422, "invalid_contact_batch", "Некорректный пакет контактов")
+		}
+		for _, v := range list(body, "contactOps") {
+			if sv.relayContact(ctx, m(v)) {
+				changed = true
+			}
+		}
 	}
 	for _, v := range list(body, "telemetry") {
 		sv.transaction(ctx, false, func(tx Tx) any { return storeObservation(tx, m(v), false) })
 	}
 	for _, v := range list(body, "operations") {
-		sv.importMutation(ctx, m(v), s(body, "sourceId"))
+		sv.importMutation(ctx, m(v), source)
+		if relay {
+			op := parseMutation(m(v))
+			if sv.relayEvent(ctx, "operation:"+s(op, "operationId"), M{"type": "mutation", "operation": op}) {
+				changed = true
+			}
+		}
 	}
 	for _, v := range list(body, "rows") {
 		if s(m(v), "origin") != s(body, "sourceId") {
@@ -133,7 +167,11 @@ func (sv *Service) exchange(ctx context.Context, body M) M {
 	if len(list(body, "rows")) > 0 {
 		sv.rowsTransaction(ctx, false, func(r *Rows) any {
 			for _, v := range list(body, "rows") {
-				r.apply(m(v), false)
+				op := m(v)
+				r.apply(op, false)
+				if relay && relayEvent(r, "row:"+source+":"+s(op, "id"), M{"type": "row", "operation": op, "relayedFrom": source}) {
+					changed = true
+				}
 			}
 			return nil
 		})
@@ -244,6 +282,6 @@ func (sv *Service) exchange(ctx context.Context, body M) M {
 		if len(events) > 0 {
 			cursor = s(events[len(events)-1], "sequence")
 		}
-		return M{"users": users, "userProtocolVersion": 4, "rowProtocolVersion": 1, "protocolVersion": 1, "sourceId": sv.ID, "targetId": body["sourceId"], "events": records(events), "telemetry": telemetry, "cursor": cursor, "hasMore": more}
+		return M{"users": users, "userProtocolVersion": 4, "rowProtocolVersion": 1, "protocolVersion": 1, "sourceId": sv.ID, "targetId": body["sourceId"], "events": records(events), "telemetry": telemetry, "cursor": cursor, "hasMore": more, "relayChanged": changed}
 	}))
 }

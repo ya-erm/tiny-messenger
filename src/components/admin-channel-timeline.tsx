@@ -8,7 +8,7 @@ import type {AdminUser} from "@/lib/admin/data";
 import {channelDistribution,evidenceSegments,TIMELINE_CHANNELS,type TimelineData,type TimelineEvent} from "@/lib/admin/timeline";
 import type {AdminRange} from "@/lib/admin/time";
 const sessionLabel=(count:number)=>countLabel(count,['сеанс','сеанса','сеансов']);
-const labels:Record<string,string>={default:"Канал по умолчанию","vps-1":"Канал 1 · pro-vm","yandex-1":"Канал 2 · ya","vps-direct":"Канал 3 · vm"};
+const labels:Record<string,string>={default:"Канал по умолчанию","vps-1":"Канал 1 · pro-vm","yandex-1":"Канал 2 · ya","vps-direct":"Канал 3 · vm","vps-2":"Канал 4 · vm-2"};
 export function AdminChannelTimeline({data,profiles,range,timeZone,onUser,compact=false}:{data:TimelineData;profiles:AdminUser[];range:AdminRange;timeZone:string;onUser?:(id:string)=>void;compact?:boolean}) {
  const [channels,setChannels]=useState<string[]>([...TIMELINE_CHANNELS]),[selected,setSelected]=useState<{event:TimelineEvent;name:string;device:string;platform:string;browser:string;key:string}|null>(null),[zoom,setZoom]=useState<{key:string;from:number;to:number}>();
  const [expanded,setExpanded]=useState<string[]>([]);

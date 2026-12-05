@@ -15,6 +15,7 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     env:
+      NEXT_PUBLIC_VM2_CHANNEL: ${{ vars.TM_VM2_CHANNEL }}
       NEXT_PUBLIC_CLOUD_API_ORIGIN: ${{ secrets.TM_CLOUD_API_ORIGIN }}
       TM_PAGES_DOMAIN: ${{ vars.TM_PAGES_DOMAIN }}
       NEXT_PUBLIC_VPS_MIRROR_HOST: ${{ vars.TM_VPS_MIRROR_HOST }}

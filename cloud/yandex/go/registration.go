@@ -170,6 +170,7 @@ func (sv *Service) contact(ctx context.Context, actor, body M, remove bool) M {
 			r.clearConversation(s(actor, "id"), s(target, "id"))
 		}
 		op := M{"id": uuid(), "ownerId": actor["id"], "userId": target["id"], "at": at, "createdAt": created, "deleted": remove}
+		r.Put("contact-versions", s(actor, "id")+":"+s(target, "id"), op)
 		appendReplication(r, "contact:"+s(op, "id"), M{"type": "contact", "contact": op})
 		r.AddFeed(s(actor, "id"), r.NextSequence(), M{"type": "snapshot.required"})
 		if remove {

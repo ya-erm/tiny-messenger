@@ -105,44 +105,80 @@ func (sv *Service) flushBus(ctx context.Context) M {
 	}
 	busMu.Lock()
 	defer busMu.Unlock()
+	targets := list(config, "targets")
+	published, hasMore := 0, false
+	var publishError error
+	for _, value := range targets {
+		target := m(value)
+		result, err := caught(func() any {
+			count, more := sv.flushJournalToTarget(ctx, config, target, len(targets) == 1, publishTargetFrames)
+			return M{"count": count, "more": more}
+		})
+		if err != nil {
+			// Try the other recipient even while one is unreachable. The failed
+			// recipient keeps its own cursor and will retry the same events.
+			publishError = err
+			continue
+		}
+		published += int(n(m(result)["count"]))
+		hasMore = hasMore || b(m(result), "more")
+	}
+	if publishError != nil {
+		panic(publishError)
+	}
+	count := sv.flushTelemetry(ctx, config)
+	return M{"enabled": true, "published": published + count, "hasMore": hasMore || count == 25}
+}
+
+func (sv *Service) flushJournalToTarget(ctx context.Context, config, target M, singleTarget bool, publish func(context.Context, M, M, []M)) (int, bool) {
+	installation := s(target, "installationId")
+	cursorKey := "bus:published:" + installation
 	selection := m(sv.transaction(ctx, true, func(tx Tx) any {
-		after := s(tx.Get("meta", "bus:published"), "sequence")
+		after := s(tx.Get("meta", cursorKey), "sequence")
 		if after == "" {
-			after = str(or(config["bootstrapCursor"], "0"))
+			// A new recipient starts at the cursor captured with its bootstrap.
+			// Existing deployments without that setting inherit the old checkpoint.
+			after = s(target, "bootstrapCursor")
+			if after == "" {
+				after = str(or(tx.Get("meta", "bus:published")["sequence"], or(config["bootstrapCursor"], "0")))
+			}
 		}
 		return M{"after": after, "events": records(tx.Feed(replicationFeed, after, 101))}
 	}))
 	events := list(selection, "events")
 	selected := events[:min(100, len(events))]
-	if len(selected) > 0 {
-		for _, v := range list(config, "targets") {
-			target := m(v)
-			frames := []M{}
-			for i := 0; i < len(selected); i += 5 {
-				batch := selected[i:min(i+5, len(selected))]
-				frames = append(frames, makeFrame(sv.ID, s(target, "installationId"), "events", "cloud:"+s(m(batch[0]), "sequence")+":"+s(m(batch[len(batch)-1]), "sequence"), M{"events": batch}))
-			}
-			for i := 0; i < len(frames); i += 10 {
-				publishFrames(ctx, config, s(target, "address"), frames[i:min(i+10, len(frames))])
+	if len(selected) == 0 {
+		return 0, false
+	}
+	frames := []M{}
+	for i := 0; i < len(selected); i += 5 {
+		batch := selected[i:min(i+5, len(selected))]
+		id := "cloud:" + s(m(batch[0]), "sequence") + ":" + s(m(batch[len(batch)-1]), "sequence")
+		frames = append(frames, makeFrame(sv.ID, installation, "events", id, M{"events": batch}))
+	}
+	for i := 0; i < len(frames); i += 10 {
+		publish(ctx, config, target, frames[i:min(i+10, len(frames))])
+	}
+	last := s(m(selected[len(selected)-1]), "sequence")
+	sv.transaction(ctx, false, func(tx Tx) any {
+		keys := []string{cursorKey}
+		if singleTarget {
+			// Keep the legacy checkpoint current for rollback to older releases.
+			keys = append(keys, "bus:published")
+		}
+		lastSeq, _ := strconv.ParseUint(last, 10, 64)
+		for _, key := range keys {
+			previous := str(or(tx.Get("meta", key)["sequence"], selection["after"]))
+			previousSeq, _ := strconv.ParseUint(previous, 10, 64)
+			if lastSeq > previousSeq {
+				tx.Put("meta", key, M{"sequence": last})
 			}
 		}
-		last := s(m(selected[len(selected)-1]), "sequence")
-		sv.transaction(ctx, false, func(tx Tx) any {
-			previous := s(tx.Get("meta", "bus:published"), "sequence")
-			if previous == "" {
-				previous = s(selection, "after")
-			}
-			left, _ := strconv.ParseUint(last, 10, 64)
-			right, _ := strconv.ParseUint(previous, 10, 64)
-			if left > right {
-				tx.Put("meta", "bus:published", M{"sequence": last})
-			}
-			return nil
-		})
-	}
-	count := sv.flushTelemetry(ctx, config)
-	return M{"enabled": true, "published": len(selected) + count, "hasMore": len(events) > len(selected) || count == 25}
+		return nil
+	})
+	return len(selected), len(events) > len(selected)
 }
+
 func (sv *Service) flushTelemetry(ctx context.Context, config M) int {
 	observations := a(sv.transaction(ctx, true, func(tx Tx) any {
 		out := A{}
@@ -165,7 +201,7 @@ func (sv *Service) flushTelemetry(ctx context.Context, config M) int {
 			frames = append(frames, makeFrame(sv.ID, s(target, "installationId"), "events", "telemetry:"+s(m(observations[i]), "id"), M{"events": events}))
 		}
 		for i := 0; i < len(frames); i += 10 {
-			publishFrames(ctx, config, s(target, "address"), frames[i:min(i+10, len(frames))])
+			publishTargetFrames(ctx, config, target, frames[i:min(i+10, len(frames))])
 		}
 	}
 	sv.transaction(ctx, false, func(tx Tx) any { acknowledgeObservations(tx, observations); return nil })

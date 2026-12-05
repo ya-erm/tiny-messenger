@@ -16,18 +16,21 @@ async function settings() {
   const config = JSON.parse(await readFile(process.env.TM_REPLICATION_CONFIG,"utf8"));
   return config.bus?.enabled ? config : undefined;
 }
-export async function receiveBusFrame(input: unknown) {
-  const config = await settings();
-  if (!config) throw Error("Replication bus disabled");
-  const frame = parseBusFrame(input,config.installationId,config.bus.targets.map((target: {installationId:string})=>target.installationId));
+export async function receiveBusFrame(input: unknown, directPeer?: string) {
+  const config = directPeer ? undefined : await settings();
+  const installationId = config?.installationId || process.env.TM_INSTALLATION_ID;
+  if (!installationId || (!directPeer && !config)) throw Error("Replication receiver disabled");
+  const peers = directPeer ? [directPeer] : config.bus.targets.map((target: {installationId:string}) => target.installationId);
+  const frame = parseBusFrame(input, installationId, peers);
+  if (directPeer && frame.kind !== "events") throw Error("Direct receiver accepts event frames only");
   const health = busHealth();
   if (frame.kind === "pong") {
     if (!frame.pending && Date.now()-Date.parse(frame.at)<120000) health.confirmedAt=Date.now();
     return { accepted: true };
   }
   if (frame.kind !== "events") throw Error("Unexpected bus frame");
-  await write((tx)=>ingestLocalRows(tx,config.installationId));
-  await write((tx)=>applyPeerEvents(tx,frame.from,frame.events,[],config.installationId),{timeout:15000});
+  await write((tx)=>ingestLocalRows(tx,installationId));
+  await write((tx)=>applyPeerEvents(tx,frame.from,frame.events,[],installationId, frame.from === "yandex-1" && (Boolean(directPeer) || config?.relay === true)),{timeout:15000});
   health.receivedAt = Date.now();
   health.activityAt = health.receivedAt;
   return { accepted: true, operations: frame.events.length };

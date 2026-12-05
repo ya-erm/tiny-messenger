@@ -1,5 +1,5 @@
 import type {ChannelChecks} from "@/lib/replication/telemetry-protocol";
-const labels:Record<string,string>={default:"По умолчанию","vps-1":"Канал 1 · pro-vm","yandex-1":"Канал 2 · ya","vps-direct":"Канал 3 · vm"};
+const labels:Record<string,string>={default:"По умолчанию","vps-1":"Канал 1 · pro-vm","yandex-1":"Канал 2 · ya","vps-direct":"Канал 3 · vm","vps-2":"Канал 4 · vm-2"};
 const errors:Record<string,string>={network:"Сетевая ошибка",timeout:"Таймаут",http:"Ошибка API","invalid-response":"Неверный ответ API"};
 const reasons:Record<string,string>={startup:"при запуске",periodic:"периодически",resume:"после возврата",settings:"в настройках",manual:"вручную",failover:"при переключении"};
 export function AdminChannelChecks({checks,timeZone="UTC",selectedChannel}:{checks?:ChannelChecks;timeZone?:string;selectedChannel?:string}){

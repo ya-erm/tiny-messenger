@@ -2,7 +2,7 @@ export type CheckReason="startup"|"periodic"|"resume"|"settings"|"manual"|"failo
 export interface ChannelCheck {channel:string;ok:boolean;latencyMs:number|null;status:number|null;error:"network"|"timeout"|"http"|"invalid-response"|null;route:"primary"|"gateway";at:string}
 export interface ChannelChecks {at:string;reason:CheckReason;results:ChannelCheck[]}
 export interface StoredChannelChecks {observation:ChannelObservation;checks:ChannelChecks}
-export const TELEMETRY_MODES=["auto","default","vps-1","yandex-1","vps-direct"];
+export const TELEMETRY_MODES=["auto","default","vps-1","yandex-1","vps-direct","vps-2"];
 export const TELEMETRY_REASONS=["startup","manual","latency","unavailable","primary","primary-restored","primary-fallback","heartbeat","resume"];
 export interface ChannelObservation {id:string;userId:string;deviceId:string;sessionId:string;sequence:number;at:string;mode:string;channel:string;reason:string;latencyMs:number|null;browser:string;platform:string;pwa:boolean;appVersion:string;origin:string;receivedAt:string;installationId:string;checks?:ChannelChecks}
 const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
@@ -14,9 +14,9 @@ export function parseObservation(input:any):ChannelObservation{
  return Object.fromEntries(["id","userId","deviceId","sessionId","sequence","at","mode","channel","reason","latencyMs","browser","platform","pwa","appVersion","origin","receivedAt","installationId"].map(k=>[k,input[k]])) as unknown as ChannelObservation;
 }
 export function parseChannelChecks(input:any):ChannelChecks {
- if(!input||!utc(input.at)||!["startup","periodic","resume","settings","manual","failover"].includes(input.reason)||!Array.isArray(input.results)||input.results.length<1||input.results.length>4)throw Error("Invalid channel checks");
+ if(!input||!utc(input.at)||!["startup","periodic","resume","settings","manual","failover"].includes(input.reason)||!Array.isArray(input.results)||input.results.length<1||input.results.length>5)throw Error("Invalid channel checks");
  const seen=new Set<string>();const results=input.results.map((item:any)=>{
-  if(!item||!["default","vps-1","yandex-1","vps-direct"].includes(item.channel)||seen.has(item.channel)||typeof item.ok!=="boolean"||!utc(item.at)||!(item.latencyMs===null||Number.isInteger(item.latencyMs)&&item.latencyMs>=0&&item.latencyMs<=120000)||!(item.status===null||Number.isInteger(item.status)&&item.status>=100&&item.status<=599)||![null,"network","timeout","http","invalid-response"].includes(item.error)||!["primary","gateway"].includes(item.route)||item.ok&&(item.error!==null||item.latencyMs===null))throw Error("Invalid channel check");
+  if(!item||!["default","vps-1","yandex-1","vps-direct","vps-2"].includes(item.channel)||seen.has(item.channel)||typeof item.ok!=="boolean"||!utc(item.at)||!(item.latencyMs===null||Number.isInteger(item.latencyMs)&&item.latencyMs>=0&&item.latencyMs<=120000)||!(item.status===null||Number.isInteger(item.status)&&item.status>=100&&item.status<=599)||![null,"network","timeout","http","invalid-response"].includes(item.error)||!["primary","gateway"].includes(item.route)||item.ok&&(item.error!==null||item.latencyMs===null))throw Error("Invalid channel check");
   seen.add(item.channel);return Object.fromEntries(["channel","ok","latencyMs","status","error","route","at"].map(k=>[k,item[k]])) as unknown as ChannelCheck;
  });
  return {at:input.at,reason:input.reason,results};

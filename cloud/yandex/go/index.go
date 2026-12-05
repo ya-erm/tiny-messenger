@@ -30,6 +30,7 @@ func productionConfig() M {
 		}
 	}
 	v := M{"clientId": os.Getenv("YANDEX_OAUTH_CLIENT_ID"), "clientSecret": os.Getenv("YANDEX_OAUTH_CLIENT_SECRET"), "sessionKey": os.Getenv("TM_WEB_SESSION_SECRET"), "origins": toA(origins), "allowedOrigins": os.Getenv("TM_ALLOWED_ORIGINS"), "peerID": env("TM_REPLICATION_PEER", "vps-1"), "replicationSecret": os.Getenv("TM_REPLICATION_SECRET"), "adminIDs": os.Getenv("TM_ADMIN_USER_IDS")}
+	v["secondaryKey"] = os.Getenv("TM_SECONDARY_REPLICATION_KEY")
 	if raw := os.Getenv("TM_BUS_CONFIG"); raw != "" {
 		v["bus"] = decode(raw)
 	}
@@ -173,15 +174,29 @@ func handleHTTP(ctx context.Context, event, config M, id string, provider func()
 		}
 	}
 	if method == "POST" && strings.HasPrefix(path, "/api/internal/replication/") {
+		if path == "/api/internal/replication/exchange" {
+			body := parseBody(event, 512*1024)
+			key := s(config, "replicationSecret")
+			if s(body, "sourceId") == "vps-2" {
+				key = s(config, "secondaryKey")
+			}
+			authorizePeer(headers, key)
+			sv := provider()
+			data := sv.exchange(ctx, body)
+			changed := b(data, "relayChanged")
+			delete(data, "relayChanged")
+			if changed {
+				if _, err := caught(func() any { return sv.flushBus(ctx) }); err != nil {
+					log.Print(`{"event":"cloud-bus","status":"exchange_publish_failed"}`)
+				}
+			}
+			respond(200, data)
+			return
+		}
 		authorizePeer(headers, s(config, "replicationSecret"))
 		if path == "/api/internal/replication/events" {
 			body := parseBody(event, 256*1024)
 			respond(200, provider().consumeFrames(ctx, A{body}))
-			return
-		}
-		if path == "/api/internal/replication/exchange" {
-			body := parseBody(event, 512*1024)
-			respond(200, provider().exchange(ctx, body))
 			return
 		}
 	}

@@ -10,7 +10,7 @@ import { acceptMutation } from "@/lib/mutations/accept";
 import { parseMutation, mutationMessageId } from "@/lib/mutations/protocol";
 import { materializeRows, storeRow, ingestLocalRows } from "./row-store";
 import { queueMessagePush } from "@/lib/push-queue";
-export async function applyPeerEvents(tx: Prisma.TransactionClient, peerId: string, events: any[], users: any[] = [], selfId = process.env.TM_INSTALLATION_ID || "vps-1") {
+export async function applyPeerEvents(tx: Prisma.TransactionClient, peerId: string, events: any[], users: any[] = [], selfId = process.env.TM_INSTALLATION_ID || "vps-1", trustedRelay = false) {
   if (!await ingestLocalRows(tx, selfId)) throw Error("Local journal needs preparation");
       // Birth snapshots only insert missing users. Versioned identity events
       // merge profile and credential changes separately, in either direction.
@@ -39,7 +39,10 @@ export async function applyPeerEvents(tx: Prisma.TransactionClient, peerId: stri
             }
           }
         } else if (event.type === "row") {
-          if (event.operation.origin !== peerId) throw Error("Wrong peer row origin");
+          const origin = event.operation.origin;
+          if (origin !== peerId && !(trustedRelay && event.relayedFrom === origin && /^[a-z0-9-]{1,64}$/.test(origin))) {
+            throw Error("Wrong peer row origin");
+          }
           await storeRow(tx, event.operation);
         } else if (event.type === "receipt") {
           if (!Array.isArray(event.delivered) || !Array.isArray(event.read) || event.delivered.length + event.read.length > 10000)

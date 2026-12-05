@@ -1113,6 +1113,7 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .admin-channel-timeline .vps-1 { --channel-color: #3189a4; }
 .admin-channel-timeline .yandex-1 { --channel-color: #d49a25; }
 .admin-channel-timeline .vps-direct { --channel-color: #238566; }
+.admin-channel-timeline .vps-2 { --channel-color: #725bab; }
 .admin-channel-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--channel-color); display: inline-block; flex-shrink: 0; }
 .admin-distribution { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; }
 .admin-distribution-card { display: grid; grid-template-columns: 8px 1fr; gap: 9px; text-align: left; border: 1px solid var(--admin-line); border-radius: 12px; padding: 14px; background: transparent; color: var(--ink); cursor: pointer; align-items: center; }

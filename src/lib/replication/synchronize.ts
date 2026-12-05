@@ -25,7 +25,7 @@ export function synchronizeInstallations() {
 async function synchronize() {
   const configFile = process.env.TM_REPLICATION_CONFIG;
   if (!configFile) return { enabled: false };
-  const config = JSON.parse(await readFile(configFile, "utf8")) as { url: string; secret: string; peerId: string; installationId: string; bootstrapFile: string };
+  const config = JSON.parse(await readFile(configFile, "utf8")) as { url: string; secret: string; peerId: string; installationId: string; bootstrapFile: string; relay?: boolean; idlePollMs?: number; bus?: {enabled?: boolean} };
   const endpoint = new URL(config.url);
   if (endpoint.protocol !== "https:" || config.secret.length < 32 || config.peerId === config.installationId)
     throw Error("Invalid replication configuration");
@@ -45,7 +45,8 @@ async function synchronize() {
   const stored = await read((db) => db.replicationState.findUnique({ where: { key } }));
   const state: State = stored ? JSON.parse(stored.body) : { sentSeq: 0, cursor: "0", hashes: {}, nextPoll: 0, activeUntil: 0, retryAt: 0, failures: 0 };
   const now = Date.now();
-  if (!isBusHealthy(now) && state.nextPoll > now + 60_000) state.nextPoll = now;
+  const idlePollMs = config.idlePollMs ?? 60_000;
+  if (config.bus?.enabled && !isBusHealthy(now) && state.nextPoll > now + idlePollMs) state.nextPoll = now;
   if (state.retryAt > now) return { enabled: true, retryAfterMs: state.retryAt - now };
   // One consistent snapshot of directory and receipts. It stays on the VPS;
   // only changed items travel to YDB, five at a time.
@@ -60,19 +61,21 @@ async function synchronize() {
     const rowChanges = await tx.replicaChange.findMany({ where: { seq: { gt: state.rowSeq || 0 } }, orderBy: { seq: "asc" }, take: REPLICATION_BATCH + 1 });
     const identities=await tx.replicationState.findMany({where:{OR:[{key:{startsWith:"identity-state:"}},{key:{startsWith:"nickname-claim:"}},{key:{startsWith:"external-users:"}},{key:{startsWith:"external-profile:"}}]}});
     const outboxes=await tx.replicationState.findMany({where:{key:{startsWith:"telemetry-outbox:"}},take:5});
+    const contactVersions = config.relay ? await tx.replicationState.findMany({ where: {key:{startsWith:"contact:"}}, orderBy:{key:"asc"} }) : [];
     const telemetry=outboxes.flatMap(item=>JSON.parse(item.body).items).slice(0,5);
-    return { users, telemetry, identities, contacts, marks, messages, operations, rowChanges, rowsIngested };
+    return { users, telemetry, identities, contacts, marks, messages, operations, rowChanges, rowsIngested, contactVersions };
   });
   if (!local.rowsIngested) return { enabled: true, preparingRows: true };
   const usersById = new Map(local.users.map((user) => [user.id, user]));
-  const entries: Array<{ key: string; kind: "users" | "contacts" | "receipts"; value: unknown; hash: string }> = [];
-  const note = (kind: "users" | "contacts" | "receipts", id: string, value: unknown) => {
+  const entries: Array<{ key: string; kind: "users" | "contacts" | "receipts" | "contactOps"; value: unknown; hash: string }> = [];
+  const note = (kind: "users" | "contacts" | "receipts" | "contactOps", id: string, value: unknown) => {
     const key = kind + ":" + id, hash = digest(value);
     if (state.hashes[key] !== hash) entries.push({ key, kind, value, hash });
   };
   for (const user of local.users) {const state=local.identities.find(item=>item.key==="identity-state:"+user.id); const claim=local.identities.find(item=>item.key==="nickname-claim:"+user.id),external=local.identities.find(item=>item.key==="external-users:"+user.id); note("users",user.id,{...user,...(state?{identity:JSON.parse(state.body)}:{}),...(claim?{nicknameClaim:JSON.parse(claim.body)}:{}),...(external?{externalIdentity:withExternalProfile(JSON.parse(external.body),JSON.parse(local.identities.find(item=>item.key==="external-profile:"+user.id)?.body||"null"))}:{})});}
-  for (const user of local.users) note("contacts", user.id, { userId: user.id, contacts: local.contacts.filter((item) => item.ownerId === user.id)
+  if (!config.relay) for (const user of local.users) note("contacts", user.id, { userId: user.id, contacts: local.contacts.filter((item) => item.ownerId === user.id)
     .map((item) => ({ userId: item.userId, createdAt: item.createdAt, updatedAt: item.updatedAt, user: publicUser(toUserRecord(usersById.get(item.userId)!)) })) });
+  for (const item of local.contactVersions) note("contactOps", item.key, JSON.parse(item.body));
   const marks = new Map(local.marks.map((mark) => [mark.userId + ":" + mark.chatId, mark]));
   const receipts = new Map<string, { userId: string; peerId: string; delivered: string[]; read: string[] }>();
   for (const message of local.messages) {
@@ -84,17 +87,24 @@ async function synchronize() {
     const receipt = receipts.get(key)!; receipt.delivered.push(message.id); if (wasRead) receipt.read.push(message.id);
   }
   for (const [key, receipt] of receipts) { receipt.delivered.sort(); receipt.read.sort(); note("receipts", key, receipt); }
-  const busReady = Boolean((config as any).bus?.enabled && isBusHealthy(now));
-  if (!state.telemetryAcks?.length && !local.telemetry.length && !entries.length && (busReady || !local.operations.length && !local.rowChanges.length) && state.nextPoll > now) return { enabled: true, idle: true, lastSuccess: state.lastSuccess };
+  const busReady = Boolean(config.bus?.enabled && isBusHealthy(now));
+  if (!state.telemetryAcks?.length && !local.telemetry.length && !entries.length && (busReady && !config.relay || !local.operations.length && !local.rowChanges.length) && state.nextPoll > now) return { enabled: true, idle: true, lastSuccess: state.lastSuccess };
   const changed = entries.slice(0, REPLICATION_BATCH);
   // New actors/recipients must exist before their operations are accepted.
   const canSendOperations = !entries.slice(REPLICATION_BATCH).some((entry) => entry.kind === "users");
   const operations = canSendOperations ? local.operations.slice(0, local.rowChanges.length ? Math.ceil(REPLICATION_BATCH / 2) : REPLICATION_BATCH) : [];
   const rowChanges = canSendOperations ? local.rowChanges.slice(0, REPLICATION_BATCH - operations.length) : [];
   const directory: Record<string, unknown[]> = { users: [], contacts: [], receipts: [] };
-  for (const entry of changed) directory[entry.kind].push(entry.value);
+  const contactOps: unknown[] = [];
+  for (const entry of changed) {
+    if (entry.kind === "contactOps") {
+      if (canSendOperations) contactOps.push(entry.value);
+    } else directory[entry.kind].push(entry.value);
+  }
+  const acceptedDirectory = changed.filter(entry => entry.kind !== "contactOps" || canSendOperations);
+  const sendOperations = config.relay ? operations.filter(entry => !entry.originId || entry.originId === config.installationId) : operations;
   const body = JSON.stringify({ protocolVersion: REPLICATION_VERSION, rowProtocolVersion: 1, userProtocolVersion: 4, sourceId: config.installationId, targetId: config.peerId,
-    after: state.cursor, telemetry:local.telemetry,telemetryAcks:state.telemetryAcks||[], rows: rowChanges.map((entry) => operationFromChange(entry, config.installationId)), operations: operations.map((entry) => JSON.parse(entry.body)), ...(changed.length ? { directory } : {}) });
+    after: state.cursor, telemetry:local.telemetry,telemetryAcks:state.telemetryAcks||[], rows: rowChanges.map((entry) => operationFromChange(entry, config.installationId)), operations: sendOperations.map((entry) => JSON.parse(entry.body)), ...(acceptedDirectory.length ? { directory } : {}), ...(contactOps.length ? {contactOps} : {}), ...(config.relay ? {relayProtocolVersion:1} : {}) });
   if (Buffer.byteLength(body) > REPLICATION_MAX_BYTES) throw Error("Replication batch exceeds byte limit");
   try {
     const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json", "x-tm-replication-key": config.secret },
@@ -120,18 +130,18 @@ async function synchronize() {
     if (BigInt(cursor) !== previous) throw Error("Invalid peer acknowledgement");
     await write(async (tx) => {
       if(data.telemetry!==undefined&&(!Array.isArray(data.telemetry)||data.telemetry.length>5))throw Error("Invalid peer telemetry");
-      await applyPeerEvents(tx, config.peerId, [...data.events,...(data.telemetry||[]).map((observation:any)=>({type:"telemetry",observation}))], data.users, config.installationId);
+      await applyPeerEvents(tx, config.peerId, [...data.events,...(data.telemetry||[]).map((observation:any)=>({type:"telemetry",observation}))], data.users, config.installationId, config.relay === true && config.peerId === "yandex-1");
       await acknowledgeObservations(identityStore(tx),local.telemetry);
       state.telemetryAcks=data.telemetry||[];
       if (rowChanges.length) state.rowSeq = rowChanges.at(-1)!.seq;
       if (operations.length) state.sentSeq = operations.at(-1)!.seq;
       state.cursor = cursor;
-      for (const entry of changed) state.hashes[entry.key] = entry.hash;
+      for (const entry of acceptedDirectory) state.hashes[entry.key] = entry.hash;
       const active = data.telemetry?.length || local.telemetry.length || rowChanges.length || operations.length || data.events.length || changed.length;
       if (active) state.activeUntil = now + 120_000;
       const more = data.hasMore || local.rowChanges.length > rowChanges.length || local.operations.length > operations.length || entries.length > changed.length;
       state.caughtUp = await tx.replicaRow.count({ where: { pending: true } }) === 0 && !data.hasMore && local.rowChanges.length <= rowChanges.length && local.operations.length <= operations.length;
-      state.nextPoll = now + (more ? 2000 : busReady ? 1800_000 : now < state.activeUntil ? 5000 : 60_000);
+      state.nextPoll = now + (more ? 2000 : busReady ? 1800_000 : now < state.activeUntil ? 5000 : idlePollMs);
       state.retryAt = 0; state.failures = 0; state.lastError = undefined; state.lastSuccess = new Date().toISOString();
       await tx.replicationState.upsert({ where: { key }, create: { key, body: JSON.stringify(state) }, update: { body: JSON.stringify(state) } });
     });
