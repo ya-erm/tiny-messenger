@@ -5,7 +5,7 @@ import { read, write } from "@/lib/db";
 import { parseMutation } from "@/lib/mutations/protocol";
 import { operationFromChange } from "./row-store";
 import { directReplicationFetch } from "../../../scripts/replication-bus/http.mjs";
-import { publishToTarget } from "../../../scripts/replication-bus/delivery.mjs";
+import { publishDirect } from "../../../scripts/replication-bus/delivery.mjs";
 import { makeBusFrame, BUS_BATCH } from "../../../scripts/replication-bus/format.mjs";
 
 type FastPeer = {
@@ -58,7 +58,7 @@ async function publish() {
     return write(tx => tx.replicationState.upsert({ where: { key }, create: { key, body }, update: { body } }));
   };
   try {
-    await publishToTarget(null, { direct: { url: peer.url, secret: peer.outgoingSecret, timeoutMs: 3000 } }, frames, directReplicationFetch(peer.ip));
+    await publishDirect({ url: peer.url, secret: peer.outgoingSecret, timeoutMs: 3000 }, frames, directReplicationFetch(peer.ip));
   } catch {
     const failures = (cursor.failures || 0) + 1;
     await save({ ...cursor, failures, retryAt: Date.now() + Math.min(30000, 2000 * 2 ** Math.min(failures - 1, 4)) });
