@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { replicationFetch } from "./http.mjs";
 import { createBusTransport } from "./transport.mjs";
 import { publishToTarget } from "./delivery.mjs";
 import { makeBusFrame, busHealth, busProbeInterval } from "./format.mjs";
@@ -9,7 +10,7 @@ export function startBusListener(upstream) {
   void(async()=>{
     const config=JSON.parse(await readFile(process.env.TM_REPLICATION_CONFIG,"utf8"));
     if(!config.bus?.enabled)return;
-    const transport=createBusTransport(config.bus),health=busHealth();
+    const transport=createBusTransport(config.bus,replicationFetch(config.httpsProxy)),health=busHealth();
     let probing=false;
     const ping=async(force=false)=>{
       if(stopped||probing)return;

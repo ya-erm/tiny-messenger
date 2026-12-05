@@ -8,6 +8,7 @@ import { parseMutation } from "@/lib/mutations/protocol";
 import { operationFromChange, ingestLocalRows } from "./row-store";
 import { applyPeerEvents } from "./apply";
 import { publishToTarget } from "../../../scripts/replication-bus/delivery.mjs";
+import { replicationFetch } from "../../../scripts/replication-bus/http.mjs";
 import { createBusTransport } from "../../../scripts/replication-bus/transport.mjs";
 import { makeBusFrame, parseBusFrame, BUS_BATCH, busHealth } from "../../../scripts/replication-bus/format.mjs";
 let sending: Promise<unknown> | undefined;
@@ -64,7 +65,7 @@ async function publish() {
     ...rows.map(item=>({type:"row",operation:operationFromChange(item,config.installationId)}))];
   if(events.length) health.activityAt=Date.now();
   try{
-    const transport=createBusTransport(config.bus);
+    const transport=createBusTransport(config.bus,replicationFetch(config.httpsProxy));
     for(const target of config.bus.targets){
       const frames=[];
       for(let index=0;index<events.length;index+=BUS_BATCH)frames.push(makeBusFrame(config.installationId,target.installationId,"events",randomUUID(),{events:events.slice(index,index+BUS_BATCH)}));

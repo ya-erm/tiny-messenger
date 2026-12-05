@@ -2,6 +2,7 @@ import {withExternalProfile} from "./external-protocol";
 import {acknowledgeObservations} from "./telemetry-protocol";
 import {identityStore} from "./identity";
 import "server-only";
+import { replicationFetch } from "../../../scripts/replication-bus/http.mjs";
 import { isBusHealthy } from "../../../scripts/replication-bus/format.mjs";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -25,7 +26,7 @@ export function synchronizeInstallations() {
 async function synchronize() {
   const configFile = process.env.TM_REPLICATION_CONFIG;
   if (!configFile) return { enabled: false };
-  const config = JSON.parse(await readFile(configFile, "utf8")) as { url: string; secret: string; peerId: string; installationId: string; bootstrapFile: string; relay?: boolean; idlePollMs?: number; bus?: {enabled?: boolean} };
+  const config = JSON.parse(await readFile(configFile, "utf8")) as { url: string; secret: string; peerId: string; installationId: string; bootstrapFile: string; relay?: boolean; idlePollMs?: number; httpsProxy?: string; bus?: {enabled?: boolean} };
   const endpoint = new URL(config.url);
   if (endpoint.protocol !== "https:" || config.secret.length < 32 || config.peerId === config.installationId)
     throw Error("Invalid replication configuration");
@@ -107,7 +108,7 @@ async function synchronize() {
     after: state.cursor, telemetry:local.telemetry,telemetryAcks:state.telemetryAcks||[], rows: rowChanges.map((entry) => operationFromChange(entry, config.installationId)), operations: sendOperations.map((entry) => JSON.parse(entry.body)), ...(acceptedDirectory.length ? { directory } : {}), ...(contactOps.length ? {contactOps} : {}), ...(config.relay ? {relayProtocolVersion:1} : {}) });
   if (Buffer.byteLength(body) > REPLICATION_MAX_BYTES) throw Error("Replication batch exceeds byte limit");
   try {
-    const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json", "x-tm-replication-key": config.secret },
+    const response = await replicationFetch(config.httpsProxy)(endpoint, { method: "POST", headers: { "content-type": "application/json", "x-tm-replication-key": config.secret },
       body, cache: "no-store", signal: AbortSignal.timeout(25_000), redirect: "error" });
     if (!response.ok) throw Error("peer_http_" + response.status);
     const text = await response.text();
