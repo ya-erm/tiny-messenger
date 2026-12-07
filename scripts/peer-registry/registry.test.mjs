@@ -52,3 +52,20 @@ test('topology checks reject unsafe transitions and missing checkpoints', () => 
   noExchange.links=noExchange.links.filter(link=>!(link.from==='vps-2'&&link.to==='cloud'));
   assert.throws(()=>validateRegistry(noExchange),/durable exchange/);
 });
+
+test('the cloud queue receiver gets the source ARN from a private reference', () => {
+  const withQueue = structuredClone(fixture);
+  const cloud = withQueue.nodes.find(node => node.kind === 'cloud');
+  cloud.inboxRef = 'cloud-inbox';
+  const primary = withQueue.nodes.find(node => node.id === 'vps-1');
+  primary.inboxRef = 'vps-inbox';
+  primary.brokerRef = 'broker';
+  withQueue.links = withQueue.links.filter(link => !(link.from === 'cloud' && link.to === 'vps-1'));
+  withQueue.links.push({from:'vps-1', to:'cloud', transport:'ymq'}, {from:'cloud', to:'vps-1', transport:'ymq'});
+  assert.throws(() => validateRegistry(withQueue), /needs an inbox ARN/);
+  cloud.inboxArnRef = 'cloud-inbox-arn';
+  const config = {...secrets(withQueue), 'cloud-inbox':'https://queue.example/cloud', 'vps-inbox':'https://queue.example/vps'};
+  assert.throws(() => renderNode(withQueue, config, 'cloud'), /Missing secret reference/);
+  config['cloud-inbox-arn'] = 'yrn:yc:ymq:test-1:account123:cloud-inbox';
+  assert.equal(JSON.parse(renderNode(withQueue, config, 'cloud').TM_BUS_CONFIG).inboxArn, config['cloud-inbox-arn']);
+});

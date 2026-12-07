@@ -24,6 +24,21 @@ if(mode==='--candidate'){
  }
  const current=await api(base+'versions/'+deployment.functionVersionId);
  if(!['nodejs22','golang123'].includes(current.runtime)||!current.tags?.includes('prototype'))throw Error('Saved production version differs from the live tag');
+ if(args.length){
+  const bus=JSON.parse(peerEnvironment.TM_BUS_CONFIG);
+  let pageToken='';
+  do {
+   const query=new URLSearchParams({folderId:deployment.folderId,pageSize:'100',...(pageToken?{pageToken}:{})});
+   const page=await api('https://serverless-triggers.api.cloud.yandex.net/triggers/v1/triggers?'+query);
+   for(const trigger of page.triggers||[]){
+    const queue=trigger.rule?.messageQueue;
+    if(trigger.status==='ACTIVE'&&queue?.invokeFunction?.functionId===current.functionId&&queue.queueId!==bus?.inboxArn){
+     throw Error('Rendered inbox ARN does not match the active queue trigger');
+    }
+   }
+   pageToken=page.nextPageToken;
+  }while(pageToken);
+ }
  const content=await readFile(new URL('../cloud/yandex/dist/function-go.zip',import.meta.url));
  progress={nodeVersionId:current.runtime==='nodejs22'?current.id:progress.nodeVersionId,previousVersionId:current.id,functionId:current.functionId,archiveSHA256:createHash('sha256').update(content).digest('hex'),startedAt:new Date().toISOString()};await save();
  const operation=await api(base+'versions',{method:'POST',body:{functionId:current.functionId,runtime:'golang123',entrypoint:'index.Handler',resources:current.resources,executionTimeout:current.executionTimeout,serviceAccountId:current.serviceAccountId,environment:{...current.environment,...peerEnvironment},content:content.toString('base64'),tag:['go-canary'],concurrency:'1',logOptions:current.logOptions}});

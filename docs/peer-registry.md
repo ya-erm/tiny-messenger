@@ -15,9 +15,9 @@ node scripts/peer-registry.mjs state registry-next.json NODE
 node scripts/peer-registry.mjs channels registry-next.json
 ```
 
-- `nodes` содержит `id`, `kind`, `status`, `apiOrigin` и, по необходимости, `privateIP`, `exchangeUrl`, ссылки `brokerRef`, `inboxRef`, `proxyRef` и параметры запуска. `links` содержит `from`, `to`, `transport`, ссылки на ключи и начальные курсоры. Полный пример с заменой узла приведён в [тесте реестра](../scripts/peer-registry/registry.test.mjs).
+- `nodes` содержит `id`, `kind`, `status`, `apiOrigin` и, по необходимости, `privateIP`, `exchangeUrl`, ссылки `brokerRef`, `inboxRef`, `inboxArnRef`, `proxyRef` и параметры запуска. `links` содержит `from`, `to`, `transport`, ссылки на ключи и начальные курсоры. Полный пример с заменой узла приведён в [тесте реестра](../scripts/peer-registry/registry.test.mjs).
 - Секреты хранятся в отдельном JSON, каждый ключ объекта соответствует ссылке из реестра. Доступ к файлу и сгенерированным настройкам ограничен владельцем или учётной записью службы.
-- Для VPS установите сгенерированный JSON по пути `TM_REPLICATION_CONFIG`, примените состояние `TM_INSTALLATION_STATE` и перезапустите службу. Для облака передайте выведенный JSON в `node scripts/deploy-cloud-go.mjs --candidate --peer-env FILE` после упаковки. При проверке кандидата проверьте доступ оставшихся пиров и отказ по выведенным ключам, затем переключите тег.
+- Для VPS установите сгенерированный JSON по пути `TM_REPLICATION_CONFIG`, примените состояние `TM_INSTALLATION_STATE` и перезапустите службу. Для облака передайте выведенный JSON в `node scripts/deploy-cloud-go.mjs --candidate --peer-env FILE` после упаковки. Для облака, принимающего YMQ, задайте `inboxArnRef`: скрипт сверит полученный ARN с рабочим триггером перед сборкой. При проверке кандидата проверьте доступ оставшихся пиров и отказ по выведенным ключам, затем переключите тег.
 - Вывод `channels` передаётся при сборке в `NEXT_PUBLIC_API_CHANNELS`, а для GitHub Pages через `TM_API_CHANNELS`. Файл или переменная содержат публичные адреса. Доступным клиентам изменения приходят с обновлением веб-клиента.
 
 ## Замена VPS

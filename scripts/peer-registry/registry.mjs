@@ -31,7 +31,7 @@ export function validateRegistry(registry) {
     if (node.kind === 'cloud') requireValue(https(node.exchangeUrl), `Missing HTTPS exchange endpoint for ${node.id}`);
     if (node.idlePollMs !== undefined) requireValue(Number.isSafeInteger(node.idlePollMs) && node.idlePollMs > 0, `Invalid polling interval for ${node.id}`);
     if (node.status === 'retired') requireValue(['drained','unreachable'].includes(node.retirement), `Retirement of ${node.id} needs a delivery outcome`);
-    for (const field of ['inboxRef','brokerRef','proxyRef']) {
+    for (const field of ['inboxRef','inboxArnRef','brokerRef','proxyRef']) {
       if (node[field] !== undefined) requireValue(hasRef(node[field]), `Invalid ${field} for ${node.id}`);
     }
     nodes.set(node.id, node);
@@ -65,6 +65,9 @@ export function validateRegistry(registry) {
     requireValue(inbox === outbox && (!inbox || hasRef(node.inboxRef)), `Queue listener and producer must be paired for ${node.id}`);
   }
   for (const link of links.values()) {
+    if (link.transport === 'ymq' && nodes.get(link.to).kind === 'cloud') {
+      requireValue(hasRef(nodes.get(link.to).inboxArnRef), `Cloud queue receiver ${link.to} needs an inbox ARN reference`);
+    }
     if (link.transport === 'direct') requireValue(!links.has(`${link.from}:${link.to}:ymq`), `Duplicate direct and queue delivery for ${link.from}:${link.to}`);
   }
   const ids = new Set();
@@ -125,8 +128,11 @@ export function renderNode(registry, secrets, id) {
     });
     const peers = Object.fromEntries(incoming.filter(link=>link.transport === 'exchange').map(link=>[link.from,key(secrets,link.keyRef)]));
     requireValue(new Set(Object.values(peers)).size === Object.keys(peers).length, 'Cloud exchange keys must be distinct');
+    const receivesQueue = incoming.some(link=>link.transport === 'ymq');
+    const inboxArn = receivesQueue ? requireSecret(secrets,node.inboxArnRef) : undefined;
+    requireValue(!receivesQueue || typeof inboxArn === 'string' && /^yrn:yc:ymq:[a-z0-9-]+:[a-z0-9]+:[a-zA-Z0-9_-]+(?:\.fifo)?$/.test(inboxArn), `Invalid queue ARN for ${id}`);
     return { TM_INSTALLATION_ID:id, TM_INSTALLATION_STATE:node.status, TM_REPLICATION_PEERS:JSON.stringify(peers), TM_TELEMETRY_ACK_PEER:nodes.get(registry.telemetryAckPeer)?.status === 'retired' ? '' : registry.telemetryAckPeer || '',
-      TM_BUS_CONFIG:JSON.stringify({...assembleBroker(secrets,node),targets}) };
+      TM_BUS_CONFIG:JSON.stringify({...assembleBroker(secrets,node),...(inboxArn ? {inboxArn} : {}),targets}) };
   }
   const exchange = outgoing.find(link=>link.transport === 'exchange');
   const peers = new Map();
@@ -153,7 +159,7 @@ export function planRegistry(previous, next) {
     requireValue(future, `Keep ${node.id} in registry history as retired`);
     requireValue(node.kind === future.kind, `Installation kind is immutable for ${node.id}`);
     requireValue(node.status !== 'retired' || future.status === 'retired', `Retired ID ${node.id} cannot be reused`);
-    if (node.apiOrigin !== future.apiOrigin || node.privateIP !== future.privateIP || node.exchangeUrl !== future.exchangeUrl || node.inboxRef !== future.inboxRef || node.brokerRef !== future.brokerRef || node.proxyRef !== future.proxyRef || node.idlePollMs !== future.idlePollMs || node.bootstrapFile !== future.bootstrapFile) events.push({action:'update-node',node:node.id});
+    if (node.apiOrigin !== future.apiOrigin || node.privateIP !== future.privateIP || node.exchangeUrl !== future.exchangeUrl || node.inboxRef !== future.inboxRef || node.inboxArnRef !== future.inboxArnRef || node.brokerRef !== future.brokerRef || node.proxyRef !== future.proxyRef || node.idlePollMs !== future.idlePollMs || node.bootstrapFile !== future.bootstrapFile) events.push({action:'update-node',node:node.id});
     if (node.status !== future.status) {
       const valid = node.status === 'joining' && ['active','draining','retired'].includes(future.status) || node.status === 'active' && future.status === 'draining' || node.status === 'draining' && future.status === 'retired';
       requireValue(valid, `Illegal lifecycle transition for ${node.id}: ${node.status} → ${future.status}`);
