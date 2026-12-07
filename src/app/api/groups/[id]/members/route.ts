@@ -21,7 +21,7 @@ export const POST = route<Context>(async (request, { params }) => {
   const group = await write(async (tx) => {
     const item = await findGroupForMember(tx, id, authenticated.id);
     if (!item) throw new ApiError(404, "group_not_found", "Группа не найдена");
-    const user = await tx.user.findUnique({ where: { id: userId }, select: { id: true } });
+    const user = await tx.user.findUnique({ where: { id: userId, deactivatedAt: null }, select: { id: true } });
     if (!user) throw new ApiError(404, "user_not_found", "Пользователь не найден");
     if (isGroupMember(item, userId)) return publicGroup(item);
     if (item.memberIds.length >= LIMITS.groupMembersMax) {

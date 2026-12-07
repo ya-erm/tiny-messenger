@@ -209,6 +209,9 @@ func finishYandex(tx Tx, config, body, actor M) M {
 		if user == nil {
 			fail(409, "yandex_account_pending", "Аккаунт ещё синхронизируется")
 		}
+		if truth(user["deactivatedAt"]) {
+			fail(403, "account_deactivated", "Аккаунт деактивирован")
+		}
 		recordYandexProfile(tx, proof, s(user, "id"))
 		return M{"token": makeWebSession(user, config), "user": publicUser(user)}
 	}
@@ -216,7 +219,7 @@ func finishYandex(tx Tx, config, body, actor M) M {
 		fail(403, "yandex_actor_changed", "Аккаунт изменился во время привязки. Начните заново.")
 	}
 	user := tx.Get("users", s(actor, "id"))
-	if user == nil || sha(s(user, "tokenHash")) != s(proof, "actorGeneration") {
+	if user == nil || truth(user["deactivatedAt"]) || sha(s(user, "tokenHash")) != s(proof, "actorGeneration") {
 		fail(403, "yandex_actor_changed", "Сессия изменилась. Начните привязку заново.")
 	}
 	for _, owner := range owners {

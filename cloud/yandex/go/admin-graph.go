@@ -27,7 +27,7 @@ func summarizeGraph(users, rows, groups []M) M {
 	nodes, links, messages := map[string]M{}, map[string]M{}, map[string]M{}
 	for _, u := range users {
 		id := "user:" + s(u, "id")
-		nodes[id] = M{"id": id, "kind": "user", "name": u["name"], "avatarUrl": or(publicAvatarURL(u["avatarUrl"]), nil), "avatarBackground": or(u["avatarBackground"], nil), "messages": 0}
+		nodes[id] = M{"id": id, "kind": "user", "name": u["name"], "avatarUrl": or(publicAvatarURL(u["avatarUrl"]), nil), "avatarBackground": or(u["avatarBackground"], nil), "messages": 0, "deactivatedAt": nullable(u["deactivatedAt"])}
 	}
 	for _, value := range groups {
 		group := get(value, "data")

@@ -43,7 +43,7 @@ func (sv *Service) route(ctx context.Context, user, body M, path, method string,
 		values := a(sv.transaction(ctx, true, func(tx Tx) any {
 			out := A{}
 			for _, candidate := range tx.Scan("users", 1000) {
-				if s(candidate, "id") == uid || id != "" && s(candidate, "id") != id || nick != "" && s(candidate, "nickname") != nick {
+				if truth(candidate["deactivatedAt"]) || s(candidate, "id") == uid || id != "" && s(candidate, "id") != id || nick != "" && s(candidate, "nickname") != nick {
 					continue
 				}
 				if search != "" && !strings.Contains(strings.ToLower(s(candidate, "id")), search) && !strings.Contains(strings.ToLower(s(candidate, "name")), search) && !strings.Contains(strings.ToLower(s(candidate, "nickname")), search) {

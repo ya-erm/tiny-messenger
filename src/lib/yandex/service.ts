@@ -16,10 +16,10 @@ export async function finishYandex(config:YandexConfig,tx:any,body:any,actor?:{i
  if(proof.mode==="login"){
   if(owners.length>1)throw new ApiError(409,"yandex_link_conflict","У Яндекс ID конфликт привязок. Войдите по резервному токену.");
   if(!owners.length)throw new ApiError(404,"yandex_not_linked","Этот Яндекс ID ещё не привязан в данном канале. Сначала привяжите его в настройках существующего аккаунта.");
-  const user=await tx.get("users",owners[0]);if(!user)throw new ApiError(409,"yandex_account_pending","Аккаунт ещё синхронизируется");await recordYandexProfile(tx,proof,user.id,record);return {token:makeWebSession(user,config),user};
+  const user=await tx.get("users",owners[0]);if(!user)throw new ApiError(409,"yandex_account_pending","Аккаунт ещё синхронизируется");if(user.deactivatedAt)throw new ApiError(403,"account_deactivated","Аккаунт деактивирован");await recordYandexProfile(tx,proof,user.id,record);return {token:makeWebSession(user,config),user};
  }
  if(!actor||actor.id!==proof.actorId||webGeneration(actor.tokenHash)!==proof.actorGeneration)throw new ApiError(403,"yandex_actor_changed","Аккаунт изменился во время привязки. Начните заново.");
- const user=await tx.get("users",actor.id);if(!user||webGeneration(user.tokenHash)!==proof.actorGeneration)throw new ApiError(403,"yandex_actor_changed","Сессия изменилась. Начните привязку заново.");
+ const user=await tx.get("users",actor.id);if(!user||user.deactivatedAt||webGeneration(user.tokenHash)!==proof.actorGeneration)throw new ApiError(403,"yandex_actor_changed","Сессия изменилась. Начните привязку заново.");
  if(owners.some(owner=>owner!==actor.id))throw new ApiError(409,"yandex_already_linked","Этот Яндекс ID уже связан с другим аккаунтом Messenger");
  const current=await tx.get("external-users",actor.id);if(current&&!current.deleted&&current.subjectHash!==proof.subjectHash)throw new ApiError(409,"another_yandex_linked","К аккаунту уже привязан другой Яндекс ID");
  if(body.checkOnly)return {canLink:true,userId:actor.id};

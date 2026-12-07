@@ -30,7 +30,7 @@ export const GET = route(async (request) => {
   if (hasQuery) {
     if (!rawQuery) {
       const rows = await read((db) => db.user.findMany({
-        where: { id: { not: authenticated.id }, nickname: { not: null } },
+        where: { deactivatedAt: null, id: { not: authenticated.id }, nickname: { not: null } },
         orderBy: { updatedAt: "desc" },
         take: 8,
       }));
@@ -49,7 +49,7 @@ export const GET = route(async (request) => {
 
     // SQLite's LIKE folds case for ASCII only, so a Cyrillic name would not
     // match case-insensitively in SQL. The user table is small; rank in JS.
-    const rows = await read((db) => db.user.findMany({ where: { id: { not: authenticated.id } } }));
+    const rows = await read((db) => db.user.findMany({ where: { deactivatedAt: null, id: { not: authenticated.id } } }));
     const users = rows
       .map(toUserRecord)
       .map((candidate) => ({ candidate, rank: searchRank(candidate, query) }))
@@ -72,6 +72,6 @@ export const GET = route(async (request) => {
     );
   }
   const user = await read((db) => db.user.findUnique({ where: { nickname } }));
-  if (!user) throw new ApiError(404, "user_not_found", "Пользователь с таким ником не найден");
+  if (!user || user.deactivatedAt) throw new ApiError(404, "user_not_found", "Пользователь с таким ником не найден");
   return ok({ user: publicUser(toUserRecord(user)) });
 });

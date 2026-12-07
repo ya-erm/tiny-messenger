@@ -60,7 +60,7 @@ func (sv *Service) register(ctx context.Context, body M, ip string) M {
 		if stable {
 			if receipt := tx.Get("registration-requests", id); receipt != nil {
 				current := tx.Get("users", id)
-				if s(receipt, "hash") != fingerprint || current == nil || s(current, "tokenHash") != tokenHash {
+				if s(receipt, "hash") != fingerprint || current == nil || truth(current["deactivatedAt"]) || s(current, "tokenHash") != tokenHash {
 					fail(409, "registration_conflict", "ID регистрации уже использован")
 				}
 				return M{"user": publicUser(current), "token": token, "replayed": true}
@@ -136,7 +136,7 @@ func (sv *Service) contact(ctx context.Context, actor, body M, remove bool) M {
 				}
 			}
 		}
-		if target == nil {
+		if target == nil || truth(target["deactivatedAt"]) {
 			fail(404, "user_not_found", "Пользователь не найден")
 		}
 		if s(target, "id") == s(actor, "id") {

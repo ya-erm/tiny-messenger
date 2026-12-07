@@ -58,7 +58,7 @@ func (sv *Service) createMessage(ctx context.Context, actor, body M, grouped boo
 	return m(sv.rowsTransaction(ctx, false, func(r *Rows) any {
 		if grouped {
 			r.group(recipient, s(actor, "id"))
-		} else if r.Get("users", recipient) == nil {
+		} else if peer := r.Get("users", recipient); peer == nil || truth(peer["deactivatedAt"]) {
 			fail(404, "recipient_not_found", "Получатель не найден")
 		}
 		if request != "" {

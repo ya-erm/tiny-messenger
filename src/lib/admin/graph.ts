@@ -1,12 +1,12 @@
 import { publicAvatarUrl } from "@/lib/names";
 import {projectAdminRow,type AdminRow} from "./data";
-export interface GraphNode {id:string;kind:"user"|"group";name:string;avatarUrl:string|null;avatarBackground:string|null;messages:number;archived?:boolean}
+export interface GraphNode {id:string;kind:"user"|"group";name:string;avatarUrl:string|null;avatarBackground:string|null;messages:number;archived?:boolean;deactivatedAt?:string|null}
 export interface GraphLink {id:string;source:string;target:string;kind:"direct"|"group";messages:number;lastMessageAt:string|null;member?:boolean}
 export interface GraphData {nodes:GraphNode[];links:GraphLink[];truncated:boolean;generatedAt:string}
 const messageBuckets=new Set(["Message","GroupMessage","rows:Message","rows:GroupMessage","operations","states"]);
 export function summarizeGraph(users:any[],records:AdminRow[],groups:any[]):GraphData {
  const nodes=new Map<string,GraphNode>(),links=new Map<string,GraphLink>(),messages=new Map<string,AdminRow>();
- for(const user of users)nodes.set("user:"+user.id,{id:"user:"+user.id,kind:"user",name:user.name,avatarUrl:user.avatarUrl?publicAvatarUrl(user.avatarUrl):null,avatarBackground:user.avatarBackground||null,messages:0});
+ for(const user of users)nodes.set("user:"+user.id,{id:"user:"+user.id,kind:"user",name:user.name,avatarUrl:user.avatarUrl?publicAvatarUrl(user.avatarUrl):null,avatarBackground:user.avatarBackground||null,messages:0,deactivatedAt:user.deactivatedAt||null});
  for(const value of groups){const group=value.data||value,archived=!!value.deletedVersion&&(!value.aliveVersion||value.deletedVersion>=value.aliveVersion);if(!group.id)continue;nodes.set("group:"+group.id,{id:"group:"+group.id,kind:"group",name:group.name||"Группа без профиля",avatarUrl:group.avatarUrl?publicAvatarUrl(group.avatarUrl):null,avatarBackground:group.avatarBackground||null,messages:0,...(archived?{archived:true}:{})});}
  function groupNode(id:string){const key="group:"+id;if(!nodes.has(key))nodes.set(key,{id:key,kind:"group",name:"Группа без профиля",avatarUrl:null,avatarBackground:null,messages:0});return key;}
  function link(source:string,target:string,kind:"direct"|"group"){if(source===target||!nodes.has(source)||!nodes.has(target))return;const pair=kind==="direct"?[source,target].sort():[source,target],id=pair.join("|");let edge=links.get(id);if(!edge){edge={id,source:pair[0],target:pair[1],kind,messages:0,lastMessageAt:null,...(kind==="group"?{member:false}:{})};links.set(id,edge);}return edge;}

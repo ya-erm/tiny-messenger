@@ -44,7 +44,7 @@ export const POST = route(async (request) => {
 
   const contact = await write(async (tx) => {
     const target = await tx.user.findUnique({ where: userId ? { id: userId } : { nickname } });
-    if (!target) throw new ApiError(404, "user_not_found", "Пользователь не найден");
+    if (!target || target.deactivatedAt) throw new ApiError(404, "user_not_found", "Пользователь не найден");
     if (target.id === authenticated.id) {
       throw new ApiError(422, "self_contact", "Себя добавлять не нужно");
     }

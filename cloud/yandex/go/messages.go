@@ -166,7 +166,7 @@ func (sv *Service) mutate(ctx context.Context, user, value M, source string) M {
 			if creationMessage(state) != nil {
 				fail(409, "message_id_conflict", "Сообщение уже существует")
 			}
-			if r.Get("users", s(get(operation, "message"), "toUserId")) == nil {
+			if peer := r.Get("users", s(get(operation, "message"), "toUserId")); peer == nil || source == "" && truth(peer["deactivatedAt"]) {
 				fail(404, "recipient_not_found", "Получатель не найден")
 			}
 			state["senderName"] = user["name"]

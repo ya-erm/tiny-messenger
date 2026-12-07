@@ -1303,6 +1303,8 @@ select, .admin-zone-control select, .api-channel-controls select, .reaction-cata
 .admin-graph-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .admin-graph-node-name { position: absolute; top: calc(100% + 5px); left: 50%; transform: translateX(-50%); max-width: 78px; width: max-content; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 10px; line-height: 14px; padding: 0 3px; border-radius: 3px; background: var(--bg); }
 .has-active .admin-graph-node:not(.related) { opacity: .3; }
+.admin-graph-node.deactivated .admin-graph-avatar { opacity: .58; }
+.admin-graph-node.deactivated .admin-graph-node-name, .admin-deactivated { color: var(--admin-muted); }
 .admin-graph-node.selected,.admin-graph-node.highlighted,.admin-graph-node:focus-visible { outline: 2px solid var(--graph-color); outline-offset: 4px; z-index: 2; }
 .admin-graph-node.selected .admin-graph-node-name { font-weight: 700; }
 .admin-graph-detail { min-width: 0; padding: 18px; border: 1px solid var(--admin-line,var(--line)); border-radius: 14px; background: var(--bg); }

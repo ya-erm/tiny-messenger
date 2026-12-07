@@ -39,7 +39,7 @@ export const POST = route(async (request) => {
       const receipt=await tx.replicationState.findUnique({where:{key:"registration:"+id}}),known=await tx.user.findUnique({where:{id}});
       if(receipt||known){
         if(receipt?JSON.parse(receipt.body).hash!==fingerprint:known?.tokenHash!==hashToken(token))throw new ApiError(409,"registration_conflict","ID регистрации уже использован");
-        if(!known||known.tokenHash!==hashToken(token))throw new ApiError(409,"registration_conflict","Регистрация недоступна");replayed=true;return known;
+        if(!known||known.deactivatedAt||known.tokenHash!==hashToken(token))throw new ApiError(409,"registration_conflict","Регистрация недоступна");replayed=true;return known;
       }
     }
     if(await tx.user.findUnique({where:{tokenHash:hashToken(token)}}))throw new ApiError(409,"registration_conflict","Токен уже используется");

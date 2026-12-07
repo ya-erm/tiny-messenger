@@ -13,6 +13,6 @@ export const GET = route<Context>(async (request, { params }) => {
   const { id } = await params;
   if (!isUuid(id)) throw new ApiError(400, "invalid_user_id", "Некорректный UUID");
   const user = await read((db) => db.user.findUnique({ where: { id } }));
-  if (!user) throw new ApiError(404, "user_not_found", "Пользователь не найден");
+  if (!user || user.deactivatedAt) throw new ApiError(404, "user_not_found", "Пользователь не найден");
   return ok({ user: publicUser(toUserRecord(user)) });
 });

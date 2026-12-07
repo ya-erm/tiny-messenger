@@ -18,8 +18,8 @@ export const POST = route(async (request) => {
  const callerHash=hashToken(oldToken);
  await write(async tx=>{
   const store=identityStore(tx),receipt=await store.get("identity-operations",id);
-  if(receipt){const current=await tx.user.findUnique({where:{id:receipt.userId}});if(receipt.kind!=="token"||(session?(receipt.userId!==session.userId||webGeneration(receipt.previousTokenHash)!==session.generation):receipt.previousTokenHash!==callerHash)||receipt.tokenHash!==tokenHash||current?.tokenHash!==tokenHash||body.changedAt!==undefined&&receipt.at!==body.changedAt)throw new ApiError(409,"token_change_conflict","Замена токена конфликтует с другой операцией");return;}
-  const user=await tx.user.findUnique({where:session?{id:session.userId}:{tokenHash:callerHash}});if(!user||session&&webGeneration(user.tokenHash)!==session.generation)throw new ApiError(401,"invalid_token","Токен недействителен");
+  if(receipt){const current=await tx.user.findUnique({where:{id:receipt.userId}});if(current?.deactivatedAt||receipt.kind!=="token"||(session?(receipt.userId!==session.userId||webGeneration(receipt.previousTokenHash)!==session.generation):receipt.previousTokenHash!==callerHash)||receipt.tokenHash!==tokenHash||current?.tokenHash!==tokenHash||body.changedAt!==undefined&&receipt.at!==body.changedAt)throw new ApiError(409,"token_change_conflict","Замена токена конфликтует с другой операцией");return;}
+  const user=await tx.user.findUnique({where:session?{id:session.userId}:{tokenHash:callerHash}});if(!user||user.deactivatedAt||session&&webGeneration(user.tokenHash)!==session.generation)throw new ApiError(401,"invalid_token","Токен недействителен");
   const previousTokenHash=user.tokenHash;
   if(await tx.user.findUnique({where:{tokenHash}}))throw new ApiError(409,"token_taken","Такой токен уже используется");
   if(body.changedAt&&Date.parse(String(body.changedAt))>Date.now()+300000)throw new ApiError(422,"invalid_token_change","Проверьте часы устройства");

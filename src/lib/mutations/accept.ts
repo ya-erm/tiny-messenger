@@ -25,7 +25,7 @@ export async function acceptMutation(tx: Prisma.TransactionClient, input: Mutati
   const existing = await tx.message.findUnique({ where: { id: messageId } });
   if (operation.type === "message.create") {
     if (hasCreation || existing) throw new ApiError(409, "message_id_conflict", "Сообщение с таким идентификатором уже существует");
-    if (!await tx.user.findUnique({ where: { id: operation.message.toUserId }, select: { id: true } })) {
+    if (!await tx.user.findUnique({ where: { id: operation.message.toUserId, ...(options.peerImport ? {} : { deactivatedAt: null }) }, select: { id: true } })) {
       throw new ApiError(404, "recipient_not_found", "Получатель не найден");
     }
   } else if (!hasCreation && existing) {

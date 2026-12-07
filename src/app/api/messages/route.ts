@@ -129,7 +129,7 @@ export const POST = route(async (request) => {
         return { message: publicMessage(toMessageRecord(existing), await readStatesForChat(tx, authenticated.id)), replayed: true };
       }
     }
-    const recipient = await tx.user.findUnique({ where: { id: toUserId }, select: { id: true } });
+    const recipient = await tx.user.findUnique({ where: { id: toUserId, deactivatedAt: null }, select: { id: true } });
     if (!recipient) throw new ApiError(404, "recipient_not_found", "Получатель не найден");
     await assertReplyTarget(tx, authenticated.id, { kind: "peer", id: toUserId }, replyToId);
     const row = await tx.message.create({

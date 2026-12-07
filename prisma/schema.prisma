@@ -68,6 +68,7 @@ model User {
   tokenHash        String  @unique
   createdAt        String
   updatedAt        String
+  deactivatedAt    String?
 
   tasksAccountLink      TasksAccountLink?
   contacts              Contact[]              @relation("ContactOwner")

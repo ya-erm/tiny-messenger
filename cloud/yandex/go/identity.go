@@ -58,8 +58,11 @@ func parseContact(v M) M {
 	return v
 }
 func parseIdentity(v M) M {
-	if v == nil || n(v["version"]) != 1 || !validUUID(v["id"]) || !validUUID(v["userId"]) || !validUTC(v["at"]) || !contains([]string{"token", "profile"}, s(v, "kind")) {
+	if v == nil || n(v["version"]) != 1 || !validUUID(v["id"]) || !validUUID(v["userId"]) || !validUTC(v["at"]) || !contains([]string{"token", "profile", "deactivate"}, s(v, "kind")) {
 		invalid("identity operation")
+	}
+	if s(v, "kind") == "deactivate" {
+		return pick(v, "version", "id", "userId", "at", "kind")
 	}
 	if s(v, "kind") == "token" {
 		if !hashRE.MatchString(s(v, "tokenHash")) || !hashRE.MatchString(s(v, "previousTokenHash")) || s(v, "tokenHash") == s(v, "previousTokenHash") {
@@ -103,7 +106,7 @@ func applyIdentity(tx Tx, input M) bool {
 	state := copyMap(tx.Get("identity-state", s(user, "id")))
 	previous := get(state, s(op, "kind"))
 	tx.Put("identity-operations", s(op, "id"), op)
-	if previous != nil && identityOrder(previous) >= identityOrder(op) {
+	if (previous != nil && identityOrder(previous) >= identityOrder(op)) || (truth(user["deactivatedAt"]) && s(op, "kind") != "deactivate") {
 		return false
 	}
 	state[s(op, "kind")] = op
@@ -112,7 +115,11 @@ func applyIdentity(tx Tx, input M) bool {
 	if s(op, "at") > s(user, "updatedAt") {
 		updated["updatedAt"] = op["at"]
 	}
-	if s(op, "kind") == "token" {
+	if s(op, "kind") == "deactivate" {
+		updated["deactivatedAt"] = op["at"]
+		tx.Put("users", s(user, "id"), updated)
+		appendReplication(tx, "identity:"+s(op, "id"), M{"type": "identity", "operation": op})
+	} else if s(op, "kind") == "token" {
 		updated["tokenHash"] = op["tokenHash"]
 		tx.Put("tokens", s(op, "tokenHash"), M{"userId": user["id"]})
 		tx.Put("users", s(user, "id"), updated)
@@ -214,6 +221,9 @@ func (sv *Service) authenticateTx(tx Tx, token string) M {
 			fail(401, "invalid_token_in_channel", "Токен пока не известен этому каналу")
 		}
 	}
+	if truth(user["deactivatedAt"]) {
+		fail(401, "invalid_token", "Аккаунт деактивирован")
+	}
 	return user
 }
 func (sv *Service) authenticate(ctx context.Context, token string) M {
@@ -243,7 +253,7 @@ func (sv *Service) rotateToken(ctx context.Context, token string, body M) M {
 			if session != nil {
 				valid = s(receipt, "userId") == s(session, "userId") && sha(s(receipt, "previousTokenHash")) == s(session, "generation")
 			}
-			if s(receipt, "kind") != "token" || !valid || s(receipt, "tokenHash") != newHash || s(user, "tokenHash") != newHash || own(body, "changedAt") && s(receipt, "at") != s(body, "changedAt") {
+			if truth(user["deactivatedAt"]) || s(receipt, "kind") != "token" || !valid || s(receipt, "tokenHash") != newHash || s(user, "tokenHash") != newHash || own(body, "changedAt") && s(receipt, "at") != s(body, "changedAt") {
 				fail(409, "token_change_conflict", "Замена токена конфликтует с другой операцией")
 			}
 			return M{"token": replacement}
@@ -259,7 +269,7 @@ func (sv *Service) rotateToken(ctx context.Context, token string, body M) M {
 		if session != nil {
 			valid = sha(s(user, "tokenHash")) == s(session, "generation")
 		}
-		if user == nil || !valid {
+		if user == nil || truth(user["deactivatedAt"]) || !valid {
 			fail(401, "invalid_token", "Токен недействителен")
 		}
 		if parseTime(s(body, "changedAt")).After(time.Now().Add(5 * time.Minute)) {
