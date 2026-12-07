@@ -84,7 +84,9 @@ export function ApiChannelSelector({ userId, autoCheck = false, hidden = false, 
     <details className="welcome-channel" onToggle={event => { if (event.currentTarget.open) void measure(false); }}>
       <summary>
         Канал связи
-        <span className="welcome-channel-status"> · {activeChannel?.name ?? "Определяем…"} · {latency}</span>
+        <span className="welcome-channel-status">
+          {" · "}{channel === "auto" ? "Авто · " : ""}{activeChannel?.name ?? "Определяем…"}{" · "}{latency}
+        </span>
       </summary>
       {controls}
     </details>
