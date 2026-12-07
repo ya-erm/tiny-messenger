@@ -81,7 +81,7 @@ function signal(init:RequestInit,ms:number){return init.signal?AbortSignal.any([
 async function raw(path:string,init:RequestInit,channel:PhysicalChannel,timeout=8000,onRoute?:(route:"primary"|"gateway")=>void){
  const bounded={...init,signal:signal(init,timeout)},url=channelUrl(path,channel);
  const gateway=API_CHANNELS.find(item=>item.id===channel)?.gateway || (channel==="yandex-1"?YANDEX_GATEWAY_ORIGIN:undefined);
- if(!gateway){onRoute?.("primary");return fetch(url,bounded);}
+ if(!gateway || gateway+path===url){onRoute?.("primary");return fetch(url,bounded);}
  if((gatewayUntil.get(channel)||0)>Date.now()){onRoute?.("gateway");return fetch(gateway+path,bounded);}
  try{onRoute?.("primary");return await fetch(url,{...bounded,signal:AbortSignal.any([bounded.signal,AbortSignal.timeout(Math.min(1000,timeout))])});}
  catch(error){if(init.signal?.aborted||bounded.signal.aborted)throw error;if(!retrySafe(path,init)){gatewayUntil.set(channel,Date.now()+300000);throw error;}onRoute?.("gateway");const response=await fetch(gateway+path,bounded);gatewayUntil.set(channel,Date.now()+300000);return response;}
