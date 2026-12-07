@@ -27,7 +27,7 @@ func summarizeGraph(users, rows, groups []M) M {
 	nodes, links, messages := map[string]M{}, map[string]M{}, map[string]M{}
 	for _, u := range users {
 		id := "user:" + s(u, "id")
-		nodes[id] = M{"id": id, "kind": "user", "name": u["name"], "avatarUrl": or(u["avatarUrl"], nil), "avatarBackground": or(u["avatarBackground"], nil), "messages": 0}
+		nodes[id] = M{"id": id, "kind": "user", "name": u["name"], "avatarUrl": or(publicAvatarURL(u["avatarUrl"]), nil), "avatarBackground": or(u["avatarBackground"], nil), "messages": 0}
 	}
 	for _, value := range groups {
 		group := get(value, "data")
@@ -38,7 +38,7 @@ func summarizeGraph(users, rows, groups []M) M {
 			continue
 		}
 		id := "group:" + s(group, "id")
-		node := M{"id": id, "kind": "group", "name": or(group["name"], "Группа без профиля"), "avatarUrl": or(group["avatarUrl"], nil), "avatarBackground": or(group["avatarBackground"], nil), "messages": 0}
+		node := M{"id": id, "kind": "group", "name": or(group["name"], "Группа без профиля"), "avatarUrl": or(publicAvatarURL(group["avatarUrl"]), nil), "avatarBackground": or(group["avatarBackground"], nil), "messages": 0}
 		if s(value, "deletedVersion") != "" && (s(value, "aliveVersion") == "" || s(value, "deletedVersion") >= s(value, "aliveVersion")) {
 			node["archived"] = true
 		}

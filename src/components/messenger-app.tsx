@@ -28,7 +28,7 @@ import { ComposerTools } from "@/components/composer-tools";
 import { clipboardFiles } from "@/lib/clipboard-files";
 import { LIMITS } from "@/lib/constants";
 import { isUuid } from "@/lib/validation";
-import { animalAvatars, animalNames, randomAnimalName } from "@/lib/names";
+import { publicAvatarUrl, animalAvatars, animalNames, randomAnimalName } from "@/lib/names";
 import { reactionLabel } from "@/lib/reactions";
 import type { MessageReply, MessageReaction, MessageStatus, PublicContact, PublicGroup, PublicGroupMessage, PublicMessage, PublicUser } from "@/lib/types";
 
@@ -411,7 +411,7 @@ function Avatar({ name, avatarUrl, avatarBackground, className }: { name: string
         <Image
           key={avatarUrl}
           className="avatar-image"
-          src={avatarUrl}
+          src={publicAvatarUrl(avatarUrl)}
           alt=""
           fill
           sizes="43px"

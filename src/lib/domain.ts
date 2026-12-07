@@ -1,3 +1,4 @@
+import { publicAvatarUrl } from "@/lib/names";
 import type {
   GroupMessageRecord,
   GroupRecord,
@@ -16,7 +17,7 @@ export function publicUser(user: UserRecord): PublicUser {
     id: user.id,
     name: user.name,
     ...(user.nickname ? { nickname: user.nickname } : {}),
-    ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
+    ...(user.avatarUrl ? { avatarUrl: publicAvatarUrl(user.avatarUrl) } : {}),
     ...(user.avatarBackground ? { avatarBackground: user.avatarBackground } : {}),
     createdAt: user.createdAt,
   };
@@ -88,7 +89,7 @@ export function publicGroup(group: GroupRecord): PublicGroup {
   return {
     id: group.id,
     name: group.name,
-    ...(group.avatarUrl ? { avatarUrl: group.avatarUrl } : {}),
+    ...(group.avatarUrl ? { avatarUrl: publicAvatarUrl(group.avatarUrl) } : {}),
     ...(group.avatarBackground ? { avatarBackground: group.avatarBackground } : {}),
     ownerId: group.ownerId,
     members: group.members.map(publicUser),

@@ -103,6 +103,9 @@ func (r *Rows) group(id, viewer string) M {
 		}
 	}
 	result := nonnull(get(v, "data"), "id", "name", "ownerId", "createdAt", "updatedAt", "avatarUrl", "avatarBackground")
+	if v, ok := result["avatarUrl"]; ok {
+		result["avatarUrl"] = publicAvatarURL(v)
+	}
 	result["members"] = people
 	v["public"] = result
 	return result

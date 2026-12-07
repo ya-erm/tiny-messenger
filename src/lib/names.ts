@@ -1,6 +1,13 @@
 import { LIMITS } from "@/lib/constants";
 
-const AVATAR_BASE_URL = "https://storage.yandexcloud.net/tiny-messenger/avatars";
+const LEGACY_AVATAR_BASE_URL = "https://storage.yandexcloud.net/tiny-messenger/avatars";
+const AVATAR_BASE_URL = "https://storage.yandexcloud.net/tiny-messenger-public/avatars";
+
+export function publicAvatarUrl(value: string) {
+  return value.startsWith(LEGACY_AVATAR_BASE_URL + "/")
+    ? AVATAR_BASE_URL + value.slice(LEGACY_AVATAR_BASE_URL.length)
+    : value;
+}
 
 const animalAvatarFiles = [
   { name: "Лев", file: "01-lion.png" },

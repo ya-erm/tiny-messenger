@@ -13,9 +13,20 @@ var colorRE = regexp.MustCompile(`(?i)^#[0-9a-f]{6}$`)
 var tokenRE = regexp.MustCompile(`^msg_[A-Za-z0-9_-]{16}$`)
 var uuidV4RE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
+func publicAvatarURL(value any) any {
+	const legacy = "https://storage.yandexcloud.net/tiny-messenger/avatars/"
+	if raw, ok := value.(string); ok && strings.HasPrefix(raw, legacy) {
+		return "https://storage.yandexcloud.net/tiny-messenger-public/avatars/" + strings.TrimPrefix(raw, legacy)
+	}
+	return value
+}
+
 func publicUser(user M) M {
 	out := pick(user, "id", "name", "createdAt")
-	for _, k := range []string{"nickname", "avatarUrl", "avatarBackground"} {
+	if truth(user["avatarUrl"]) {
+		out["avatarUrl"] = publicAvatarURL(user["avatarUrl"])
+	}
+	for _, k := range []string{"nickname", "avatarBackground"} {
 		if truth(user[k]) {
 			out[k] = user[k]
 		}

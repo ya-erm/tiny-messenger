@@ -11,7 +11,7 @@ type fakeFiles struct{ objects map[string]M }
 func (f *fakeFiles) Upload(id, key string, size int64, contentType, expires string) M {
 	return M{"url": "https://storage.example/upload", "method": "PUT", "headers": M{"Content-Type": contentType, "x-amz-meta-upload-id": id}, "expiresAt": expires}
 }
-func (f *fakeFiles) Download(id, key, name, contentType string, preview bool) M {
+func (f *fakeFiles) Download(_ context.Context, id, key, name, contentType string, preview bool) M {
 	return M{"url": "https://storage.example/" + key, "expiresAt": now()}
 }
 func (f *fakeFiles) Head(ctx context.Context, id, key string) M { return clone(f.objects[key]) }

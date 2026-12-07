@@ -237,5 +237,5 @@ func (sv *Service) fileLink(ctx context.Context, actor M, id string, preview, th
 	if thumbnail && truth(data["thumbnailKey"]) {
 		key, contentType = s(data, "thumbnailKey"), "image/webp"
 	}
-	return sv.fileStorage().Download(id, key, s(data, "originalName"), contentType, preview)
+	return sv.fileStorage().Download(ctx, id, key, s(data, "originalName"), contentType, preview)
 }

@@ -16,7 +16,7 @@ for (const [name, file] of Object.entries(files)) {
   hashes[file] = createHash("sha256").update(source).digest("hex");
   const compiled = ts.transpileModule(source, { fileName: file,
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
-    .replaceAll('import "server-only";', '').replaceAll('"@/lib/constants"', '"./constants.mjs"').replaceAll('"@/lib/api"', '"../src/errors.mjs"').replaceAll('"@/lib/attachment-config"', '"./attachment-config.mjs"')
+    .replaceAll('import "server-only";', '').replaceAll('"@/lib/constants"', '"./constants.mjs"').replaceAll('"@/lib/names"', '"./names.mjs"').replaceAll('"@/lib/api"', '"../src/errors.mjs"').replaceAll('"@/lib/attachment-config"', '"./attachment-config.mjs"')
     .replaceAll('"../replication/telemetry-protocol"','"./telemetry-protocol.mjs"').replaceAll('"../reactions"', '"./reactions.mjs"').replaceAll('"./protocol"', '"./protocol.mjs"').replaceAll('"./timeline"','"./admin-timeline.mjs"').replaceAll('"./time"','"./admin-time.mjs"').replaceAll('"./data"','"./admin-data.mjs"').replaceAll('"./users-protocol"', '"./users-protocol.mjs"').replaceAll('"../replication/external-protocol"', '"./external-protocol.mjs"');
   await writeFile(path.join(output, name + ".mjs"), name==="yandex-service"?compiled.replaceAll('"./protocol.mjs"','"./yandex-protocol.mjs"'):compiled);
 }

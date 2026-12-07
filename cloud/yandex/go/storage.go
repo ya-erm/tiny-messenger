@@ -33,19 +33,23 @@ func envInt(name string, fallback, maximum int64) int64 {
 }
 
 type FileSettings struct {
-	Endpoint, Region, Bucket, AccessKey, Secret, Prefix                         string
+	Endpoint, Region, Bucket, PreviousBucket, AccessKey, Secret, Prefix         string
 	Enabled                                                                     bool
 	MaxFile, MaxFiles, MaxPending, Quota, UploadTTL, DownloadTTL, UnattachedTTL int64
 }
 
 func fileSettings() FileSettings {
 	v := FileSettings{Endpoint: env("ATTACHMENTS_S3_ENDPOINT", "https://storage.yandexcloud.net"), Region: env("ATTACHMENTS_S3_REGION", "ru-central1"), Bucket: env("ATTACHMENTS_S3_BUCKET", ""), AccessKey: env("ATTACHMENTS_S3_ACCESS_KEY_ID", ""), Secret: env("ATTACHMENTS_S3_SECRET_ACCESS_KEY", ""), Prefix: env("ATTACHMENTS_S3_PREFIX", "")}
+	v.PreviousBucket = os.Getenv("ATTACHMENTS_S3_PREVIOUS_BUCKET")
+	if v.PreviousBucket == v.Bucket {
+		v.PreviousBucket = ""
+	}
 	validateEndpoint(v.Endpoint)
 	if v.Prefix != "" && !regexpMust(`^[a-z0-9-]+(?:/[a-z0-9-]+)*$`).MatchString(v.Prefix) {
 		panicError("Invalid attachment prefix")
 	}
 	v.Enabled = v.Bucket != "" && v.AccessKey != "" && v.Secret != ""
-	if v.Enabled && v.Bucket == os.Getenv("LITESTREAM_BUCKET") {
+	if backup := os.Getenv("LITESTREAM_BUCKET"); v.Enabled && backup != "" && (v.Bucket == backup || v.PreviousBucket == backup) {
 		panicError("Attachments require a separate bucket")
 	}
 	v.MaxFile = envInt("ATTACHMENTS_MAX_FILE_BYTES", 50*1024*1024, 5*1024*1024*1024)
@@ -157,7 +161,7 @@ func (v FileSettings) presign(method, key string, headers map[string]string, que
 
 type FileStorage interface {
 	Upload(string, string, int64, string, string) M
-	Download(string, string, string, string, bool) M
+	Download(context.Context, string, string, string, string, bool) M
 	Head(context.Context, string, string) M
 	Freeze(context.Context, string, string, string, string, string)
 }
@@ -173,7 +177,13 @@ func (v S3Storage) Upload(id, key string, size int64, contentType, expiresAt str
 	link := v.Settings.presign("PUT", key, headers, url.Values{}, seconds, at)
 	return M{"url": link, "method": "PUT", "headers": M{"Content-Type": contentType, "x-amz-meta-upload-id": id}, "expiresAt": expiresAt}
 }
-func (v S3Storage) Download(id, key, name, contentType string, preview bool) M {
+func (v S3Storage) Download(ctx context.Context, id, key, name, contentType string, preview bool) M {
+	if v.Settings.PreviousBucket != "" {
+		res, _ := v.request(ctx, "HEAD", key, map[string]string{})
+		if res.StatusCode == 404 {
+			v.Settings.Bucket = v.Settings.PreviousBucket
+		}
+	}
 	disposition := "attachment"
 	if preview {
 		disposition = "inline"
@@ -243,6 +253,10 @@ func (v S3Storage) request(ctx context.Context, method, key string, headers map[
 }
 func (v S3Storage) Head(ctx context.Context, id, key string) M {
 	res, _ := v.request(ctx, "HEAD", key, map[string]string{})
+	if res.StatusCode == 404 && v.Settings.PreviousBucket != "" {
+		v.Settings.Bucket = v.Settings.PreviousBucket
+		res, _ = v.request(ctx, "HEAD", key, map[string]string{})
+	}
 	if res.StatusCode == 404 {
 		return nil
 	}
@@ -253,8 +267,14 @@ func (v S3Storage) Head(ctx context.Context, id, key string) M {
 	return M{"ContentLength": size, "ContentType": res.Header.Get("Content-Type"), "ETag": res.Header.Get("ETag"), "Metadata": M{"upload-id": res.Header.Get("x-amz-meta-upload-id"), "source-etag": res.Header.Get("x-amz-meta-source-etag")}}
 }
 func (v S3Storage) Freeze(ctx context.Context, id, source, destination, etag, contentType string) {
-	headers := map[string]string{"x-amz-copy-source": awsPath(v.Settings.Bucket + "/" + source), "x-amz-copy-source-if-match": etag, "x-amz-metadata-directive": "REPLACE", "x-amz-meta-upload-id": id, "x-amz-meta-source-etag": strings.Trim(etag, "\""), "content-type": contentType, "content-disposition": "attachment", "cache-control": "private, max-age=0", "x-amz-storage-class": "STANDARD"}
-	res, raw := v.request(ctx, "PUT", destination, headers)
+	copyFrom := func(bucket string) (*http.Response, []byte) {
+		headers := map[string]string{"x-amz-copy-source": awsPath(bucket + "/" + source), "x-amz-copy-source-if-match": etag, "x-amz-metadata-directive": "REPLACE", "x-amz-meta-upload-id": id, "x-amz-meta-source-etag": strings.Trim(etag, "\""), "content-type": contentType, "content-disposition": "attachment", "cache-control": "private, max-age=0", "x-amz-storage-class": "STANDARD"}
+		return v.request(ctx, "PUT", destination, headers)
+	}
+	res, raw := copyFrom(v.Settings.Bucket)
+	if res.StatusCode == 404 && v.Settings.PreviousBucket != "" {
+		res, raw = copyFrom(v.Settings.PreviousBucket)
+	}
 	if res.StatusCode == 404 || strings.Contains(string(raw), "<Error>") {
 		fail(502, "attachment_storage_unavailable", "Хранилище файлов временно недоступно")
 	}

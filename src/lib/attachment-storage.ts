@@ -53,29 +53,40 @@ export async function signedUpload(id: string, key: string, size: number, conten
   });
 }
 
+async function headObject(client: S3Client, bucket: string, key: string) {
+  try {
+    return await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+  } catch (error) {
+    if ((error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404) return null;
+    throw error;
+  }
+}
+
 export async function headAttachment(id: string, key: string) {
   return operation("head", id, async () => {
     const s = storage();
-    try {
-      return await s.client.send(new HeadObjectCommand({ Bucket: s.bucket, Key: key }));
-    } catch (error) {
-      if ((error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404) return null;
-      throw error;
-    }
+    return await headObject(s.client, s.bucket, key)
+      ?? (s.previousBucket ? await headObject(s.client, s.previousBucket, key) : null);
   });
 }
 
 export async function freezeAttachment(id: string, source: string, destination: string, etag: string, contentType: string) {
   return operation("copy-final", id, async () => {
     const s = storage();
-    return s.client.send(new CopyObjectCommand({
+    const copy = (bucket: string) => s.client.send(new CopyObjectCommand({
       Bucket: s.bucket, Key: destination,
-      CopySource: encodeURIComponent(s.bucket + "/" + source).replace(/%2F/g, "/"),
+      CopySource: encodeURIComponent(bucket + "/" + source).replace(/%2F/g, "/"),
       CopySourceIfMatch: etag,
       MetadataDirective: "REPLACE", Metadata: { "upload-id": id, "source-etag": etag.replace(/^"|"$/g, "") },
       ContentType: contentType, ContentDisposition: "attachment", CacheControl: "private, max-age=0",
       StorageClass: "STANDARD",
     }));
+    try {
+      return await copy(s.bucket);
+    } catch (error) {
+      if (!s.previousBucket || (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode !== 404) throw error;
+      return copy(s.previousBucket);
+    }
   });
 }
 
@@ -101,8 +112,9 @@ function disposition(name: string, inline: boolean) {
 export async function signedDownload(id: string, key: string, name: string, contentType: string, preview: boolean) {
   return operation("sign-download", id, async () => {
     const s = storage();
+    const bucket = s.previousBucket && !await headObject(s.client, s.bucket, key) ? s.previousBucket : s.bucket;
     const url = await getSignedUrl(s.client, new GetObjectCommand({
-      Bucket: s.bucket, Key: key, ResponseContentDisposition: disposition(name, preview),
+      Bucket: bucket, Key: key, ResponseContentDisposition: disposition(name, preview),
       ResponseContentType: preview ? contentType : "application/octet-stream",
       ResponseCacheControl: "private, max-age=3600",
     }), { expiresIn: s.downloadTTL });

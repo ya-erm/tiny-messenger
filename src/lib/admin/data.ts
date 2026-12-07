@@ -1,3 +1,4 @@
+import { publicAvatarUrl } from "@/lib/names";
 import {dayAt,shiftDay,hourlyStarts,type AdminRange} from "./time";
 export interface AdminRow {bucket:string;id?:string;fromUserId?:string;toUserId?:string;groupId?:string;userId?:string;ownerId?:string;at?:string;lastSeenAt?:string;opType?:string;status?:string;messageId?:string;groupMessageId?:string;size?:number|string;deletedVersion?:string;aliveVersion?:string;contacts?:string|any[]}
 export interface AdminUser {id:string;name:string;nickname:string|null;avatarUrl:string|null;avatarBackground:string|null;createdAt:string;lastSeenAt:string|null;counters:{chats:number;messages:number;attachments:number;attachmentBytes:number};daily:Array<{day:string;count:number}>;hourly:Array<{at:string;count:number}>}
@@ -11,7 +12,7 @@ export function projectAdminRow(bucket:string,value:any,key=""):AdminRow {
 export function summarizeAdmin(users:any[],records:AdminRow[],options:{timeZone?:string;range?:AdminRange}={}) {
  const files=new Map<string,AdminRow>(),messages=new Map<string,AdminRow>(),chats=new Map<string,Set<string>>();
  const timeZone=options.timeZone||"UTC",today=dayAt(Date.now(),timeZone),windowStart=shiftDay(today,-365);
- const result:AdminUser[]=users.map(user=>({id:user.id,name:user.name,nickname:user.nickname||null,avatarUrl:user.avatarUrl||null,avatarBackground:user.avatarBackground||null,createdAt:user.createdAt,lastSeenAt:null,counters:{chats:0,messages:0,attachments:0,attachmentBytes:0},daily:[],hourly:[]}));
+ const result:AdminUser[]=users.map(user=>({id:user.id,name:user.name,nickname:user.nickname||null,avatarUrl:user.avatarUrl?publicAvatarUrl(user.avatarUrl):null,avatarBackground:user.avatarBackground||null,createdAt:user.createdAt,lastSeenAt:null,counters:{chats:0,messages:0,attachments:0,attachmentBytes:0},daily:[],hourly:[]}));
  const slots=options.range?hourlyStarts(options.range,timeZone):[],origin=slots.length?Date.parse(slots[0]):0,hourly=new Map<string,Map<string,number>>();
  const byId=new Map(result.map(user=>[user.id,user])),daily=new Map<string,Map<string,number>>();
  const chat=(userId:string|undefined,id:string)=>{if(!userId||!byId.has(userId))return;let set=chats.get(userId);if(!set)chats.set(userId,set=new Set());set.add(id);};

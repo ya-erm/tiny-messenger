@@ -11,6 +11,7 @@ export function attachmentSettings() {
   const endpoint = process.env.ATTACHMENTS_S3_ENDPOINT || "https://storage.yandexcloud.net";
   const region = process.env.ATTACHMENTS_S3_REGION || "ru-central1";
   const bucket = process.env.ATTACHMENTS_S3_BUCKET || "";
+  const previousBucket = process.env.ATTACHMENTS_S3_PREVIOUS_BUCKET || "";
   const accessKeyId = process.env.ATTACHMENTS_S3_ACCESS_KEY_ID || "";
   const secretAccessKey = process.env.ATTACHMENTS_S3_SECRET_ACCESS_KEY || "";
   const prefix = process.env.ATTACHMENTS_S3_PREFIX || "";
@@ -18,9 +19,9 @@ export function attachmentSettings() {
   const url = new URL(endpoint);
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new Error("Attachment endpoint must use HTTPS");
   const enabled = Boolean(bucket && accessKeyId && secretAccessKey);
-  if (enabled && bucket === process.env.LITESTREAM_BUCKET) throw new Error("Attachments require a separate bucket");
+  if (enabled && process.env.LITESTREAM_BUCKET && [bucket, previousBucket].includes(process.env.LITESTREAM_BUCKET)) throw new Error("Attachments require a separate bucket");
   return {
-    endpoint, region, bucket, credentials: { accessKeyId, secretAccessKey }, prefix,
+    endpoint, region, bucket, previousBucket: previousBucket !== bucket ? previousBucket : "", credentials: { accessKeyId, secretAccessKey }, prefix,
     enabled,
     maxFileBytes: integer("ATTACHMENTS_MAX_FILE_BYTES", 50 * 1024 * 1024, 5 * 1024 ** 3),
     maxFilesPerMessage: integer("ATTACHMENTS_MAX_FILES_PER_MESSAGE", 4, 10),

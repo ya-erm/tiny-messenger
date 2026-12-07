@@ -285,7 +285,7 @@ func summarizeAdmin(users, records []M, options M) M {
 		}
 	}
 	for _, user := range users {
-		v := M{"id": user["id"], "name": user["name"], "nickname": nullable(user["nickname"]), "avatarUrl": nullable(user["avatarUrl"]), "avatarBackground": nullable(user["avatarBackground"]), "createdAt": user["createdAt"], "lastSeenAt": nil, "counters": M{"chats": 0, "messages": 0, "attachments": 0, "attachmentBytes": 0}, "daily": A{}, "hourly": A{}}
+		v := M{"id": user["id"], "name": user["name"], "nickname": nullable(user["nickname"]), "avatarUrl": nullable(publicAvatarURL(user["avatarUrl"])), "avatarBackground": nullable(user["avatarBackground"]), "createdAt": user["createdAt"], "lastSeenAt": nil, "counters": M{"chats": 0, "messages": 0, "attachments": 0, "attachmentBytes": 0}, "daily": A{}, "hourly": A{}}
 		result = append(result, v)
 		byID[s(user, "id")] = v
 	}

@@ -14,18 +14,24 @@ async function complete(value){const started=Date.now();while(!value.done){if(Da
 const mode=process.argv[2]||'--candidate';
 if(mode==='--candidate'){
  const args=process.argv.slice(3);
- let peerEnvironment={};
- if(args.length){
-  if(args.length!==2||args[0]!=='--peer-env')throw Error('Use --candidate [--peer-env FILE]');
-  if((await stat(args[1])).mode&0o077)throw Error('Peer environment file must be private');
-  const required=['TM_INSTALLATION_ID','TM_INSTALLATION_STATE','TM_REPLICATION_PEERS','TM_TELEMETRY_ACK_PEER','TM_BUS_CONFIG'];
-  peerEnvironment=JSON.parse(await readFile(args[1],'utf8').catch(()=>'{ }'));
-  if(!peerEnvironment||Object.keys(peerEnvironment).length!==required.length||required.some(key=>typeof peerEnvironment[key]!=='string'))throw Error('Invalid peer environment');
+ const allowed = {
+  '--peer-env':['TM_INSTALLATION_ID','TM_INSTALLATION_STATE','TM_REPLICATION_PEERS','TM_TELEMETRY_ACK_PEER','TM_BUS_CONFIG'],
+  '--storage-env':['ATTACHMENTS_S3_BUCKET','ATTACHMENTS_S3_PREVIOUS_BUCKET','ATTACHMENTS_S3_ACCESS_KEY_ID','ATTACHMENTS_S3_SECRET_ACCESS_KEY'],
+ };
+ const overrides={};
+ for(let index=0;index<args.length;index+=2){
+  const [option,file]=args.slice(index,index+2);
+  if(!Object.hasOwn(allowed,option)||!file||Object.hasOwn(overrides,option))throw Error('Use --candidate [--peer-env FILE] [--storage-env FILE]');
+  if((await stat(file)).mode&0o077)throw Error('Environment override file must be private');
+  const required=allowed[option];
+  const values=JSON.parse(await readFile(file,'utf8').catch(()=>'{ }'));
+  if(!values||Object.keys(values).length!==required.length||required.some(key=>typeof values[key]!=='string'))throw Error('Invalid environment override');
+  overrides[option]=values;
  }
  const current=await api(base+'versions/'+deployment.functionVersionId);
  if(!['nodejs22','golang123'].includes(current.runtime)||!current.tags?.includes('prototype'))throw Error('Saved production version differs from the live tag');
- if(args.length){
-  const bus=JSON.parse(peerEnvironment.TM_BUS_CONFIG);
+ if(overrides["--peer-env"]){
+  const bus=JSON.parse(overrides["--peer-env"].TM_BUS_CONFIG);
   let pageToken='';
   do {
    const query=new URLSearchParams({folderId:deployment.folderId,pageSize:'100',...(pageToken?{pageToken}:{})});
@@ -41,7 +47,7 @@ if(mode==='--candidate'){
  }
  const content=await readFile(new URL('../cloud/yandex/dist/function-go.zip',import.meta.url));
  progress={nodeVersionId:current.runtime==='nodejs22'?current.id:progress.nodeVersionId,previousVersionId:current.id,functionId:current.functionId,archiveSHA256:createHash('sha256').update(content).digest('hex'),startedAt:new Date().toISOString()};await save();
- const operation=await api(base+'versions',{method:'POST',body:{functionId:current.functionId,runtime:'golang123',entrypoint:'index.Handler',resources:current.resources,executionTimeout:current.executionTimeout,serviceAccountId:current.serviceAccountId,environment:{...current.environment,...peerEnvironment},content:content.toString('base64'),tag:['go-canary'],concurrency:'1',logOptions:current.logOptions}});
+ const operation=await api(base+'versions',{method:'POST',body:{functionId:current.functionId,runtime:'golang123',entrypoint:'index.Handler',resources:current.resources,executionTimeout:current.executionTimeout,serviceAccountId:current.serviceAccountId,environment:{...current.environment,...overrides["--peer-env"],...overrides["--storage-env"]},content:content.toString('base64'),tag:['go-canary'],concurrency:'1',logOptions:current.logOptions}});
  progress.operationId=operation.id;await save();const version=await complete(operation);progress.goVersionId=version.id;progress.builtAt=new Date().toISOString();await save();
  await complete(await api(base+'functions/'+current.functionId+':setScalingPolicy',{method:'POST',body:{tag:'go-canary',provisionedInstancesCount:'0',zoneInstancesLimit:'1',zoneRequestsLimit:'1'}}));
  console.log(JSON.stringify({status:'candidate-ready',runtime:'golang123',memoryMiB:256,productionChanged:false}));
