@@ -971,7 +971,7 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .yandex-login-section { margin-top: 12px; }
 .welcome-card .primary-button.wide, .welcome-card .yandex-login-button { min-height: 44px; }
 .welcome-card .yandex-login-button { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 8px 18px; border-radius: 11px; font-size: 11px; }
-.yandex-login-logo { display: grid; flex: 0 0 20px; place-items: center; height: 20px; border-radius: 50%; color: #fff; background: #e72c21; font: 800 13px/1 Arial, sans-serif; }
+.yandex-login-logo { flex: none; }
 .welcome-channel { margin-top: 14px; }
 .welcome-channel > summary { display: flex; align-items: center; gap: 6px; min-height: 32px; width: fit-content; color: var(--muted); font-size: 11px; cursor: pointer; list-style: none; }
 .welcome-channel > summary::-webkit-details-marker { display: none; }

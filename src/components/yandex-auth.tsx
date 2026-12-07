@@ -46,7 +46,11 @@ export function YandexAccount({token = "", userId, selectedAvatar, onSelectAvata
     </> : <>
       {token ? <p className="form-hint">Привяжите аккаунт для входа без токена.</p> : null}
       <button type="button" className={token ? "secondary-button wide" : "secondary-button yandex-login-button"} disabled={disabled || busy || !!token && !link} onClick={openYandex}>
-        {!token ? <span className="yandex-login-logo" aria-hidden="true">Я</span> : null}
+        {!token ? (
+          // The vector is served with the app and needs no image optimization.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className="yandex-login-logo" src="/yandex-sign.svg" width={24} height={24} alt="" />
+        ) : null}
         {busy ? "Открываем Яндекс…" : token ? "Привязать Яндекс ID" : "Войти через Яндекс"}
       </button>
     </>}
