@@ -205,13 +205,14 @@ func (sv *Service) authenticateTx(tx Tx, token string) M {
 		fail(401, "missing_token", "Укажите токен")
 	}
 	var user M
-	if strings.HasPrefix(token, "tmw_") {
+	switch {
+	case strings.HasPrefix(token, "tmw_"):
 		claims := webClaims(token, sv.Config)
-		user = tx.Get("users", s(claims, "userId"))
-		if user == nil || sha(s(user, "tokenHash")) != s(claims, "generation") {
-			fail(401, "invalid_token", "Токен недействителен")
-		}
-	} else {
+		user = signedSessionUser(tx, s(claims, "userId"), s(claims, "generation"))
+	case strings.HasPrefix(token, "tms_"):
+		claims := tasksSessionClaims(token, s(sv.Config, "tasksSessionKey"), time.Now().Unix())
+		user = signedSessionUser(tx, s(claims, "tmUserId"), s(claims, "version"))
+	default:
 		h := sha(token)
 		index := tx.Get("tokens", h)
 		if index != nil {
@@ -223,6 +224,13 @@ func (sv *Service) authenticateTx(tx Tx, token string) M {
 	}
 	if truth(user["deactivatedAt"]) {
 		fail(401, "invalid_token", "Аккаунт деактивирован")
+	}
+	return user
+}
+func signedSessionUser(tx Tx, id, generation string) M {
+	user := tx.Get("users", id)
+	if user == nil || sha(s(user, "tokenHash")) != generation {
+		fail(401, "invalid_token", "Токен недействителен")
 	}
 	return user
 }
