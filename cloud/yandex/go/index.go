@@ -31,6 +31,9 @@ func productionConfig() M {
 	}
 	v := M{"clientId": os.Getenv("YANDEX_OAUTH_CLIENT_ID"), "clientSecret": os.Getenv("YANDEX_OAUTH_CLIENT_SECRET"), "sessionKey": os.Getenv("TM_WEB_SESSION_SECRET"), "origins": toA(origins), "allowedOrigins": os.Getenv("TM_ALLOWED_ORIGINS"), "peerID": env("TM_REPLICATION_PEER", "vps-1"), "replicationSecret": os.Getenv("TM_REPLICATION_SECRET"), "adminIDs": os.Getenv("TM_ADMIN_USER_IDS")}
 	v["tasksSessionKey"] = os.Getenv("TASKS_INTEGRATION_SECRET")
+	if raw := os.Getenv("TM_RECOVERY_PEERS"); raw != "" {
+		v["recoveryPeers"] = decode(raw)
+	}
 	v["installationState"] = os.Getenv("TM_INSTALLATION_STATE")
 	v["secondaryKey"] = os.Getenv("TM_SECONDARY_REPLICATION_KEY")
 	if raw, present := os.LookupEnv("TM_REPLICATION_PEERS"); present {
@@ -243,7 +246,7 @@ func handleHTTP(ctx context.Context, event, config M, id string, provider func()
 		return
 	}
 	if path == "/api/auth/recovery" && method == "POST" {
-		data := sv.redeemTokenRecovery(ctx, body)
+		data := sv.recoverThroughInstallation(ctx, headers, body)
 		flush()
 		respond(200, data)
 		return

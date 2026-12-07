@@ -131,7 +131,10 @@ export function renderNode(registry, secrets, id) {
     const receivesQueue = incoming.some(link=>link.transport === 'ymq');
     const inboxArn = receivesQueue ? requireSecret(secrets,node.inboxArnRef) : undefined;
     requireValue(!receivesQueue || typeof inboxArn === 'string' && /^yrn:yc:ymq:[a-z0-9-]+:[a-z0-9]+:[a-zA-Z0-9_-]+(?:\.fifo)?$/.test(inboxArn), `Invalid queue ARN for ${id}`);
-    return { TM_INSTALLATION_ID:id, TM_INSTALLATION_STATE:node.status, TM_REPLICATION_PEERS:JSON.stringify(peers), TM_TELEMETRY_ACK_PEER:nodes.get(registry.telemetryAckPeer)?.status === 'retired' ? '' : registry.telemetryAckPeer || '',
+    const recoveryPeers = Object.fromEntries(Object.keys(peers).map(peer => [
+      peer, [...new Set([nodes.get(peer).apiOrigin, ...registry.channels.filter(channel => channel.enabled && channel.node === peer).map(channel => channel.origin)])],
+    ]));
+    return { TM_INSTALLATION_ID:id, TM_INSTALLATION_STATE:node.status, TM_REPLICATION_PEERS:JSON.stringify(peers), TM_RECOVERY_PEERS:JSON.stringify(recoveryPeers), TM_TELEMETRY_ACK_PEER:nodes.get(registry.telemetryAckPeer)?.status === 'retired' ? '' : registry.telemetryAckPeer || '',
       TM_BUS_CONFIG:JSON.stringify({...assembleBroker(secrets,node),...(inboxArn ? {inboxArn} : {}),targets}) };
   }
   const exchange = outgoing.find(link=>link.transport === 'exchange');

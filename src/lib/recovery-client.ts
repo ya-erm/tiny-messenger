@@ -1,4 +1,4 @@
-import { API_CHANNELS, fetchChannel, type ApiChannel } from "@/lib/client-transport";
+import { API_CHANNELS, fetchChannel, selectedChannel, type ApiChannel } from "@/lib/client-transport";
 
 const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const RECOVERY_CODE = /^[A-Za-z0-9_-]{43}$/;
@@ -53,23 +53,24 @@ export function forgetPendingRecovery() {
 }
 
 export async function recoverToken(link: RecoveryLink, replacementToken: string) {
-  const channels = recoveryChannels(link.installationId, link.channel);
+  const first = selectedChannel();
+  const issuer = recoveryChannels(link.installationId, link.channel);
+  const channelIds = [...new Set([first, ...issuer.map(channel => channel.id), ...API_CHANNELS.map(channel => channel.id)])];
   let error = "Канал восстановления недоступен. Попробуйте ещё раз.";
-  for (const channel of channels) {
+  for (const channel of channelIds) {
     let response: Response;
     try {
       response = await fetchChannel("/api/auth/recovery", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: link.userId, code: link.code, replacementToken }),
+        body: JSON.stringify({ userId: link.userId, code: link.code, replacementToken, installationId: link.installationId }),
         cache: "no-store",
-      }, channel.id);
+      }, channel);
     } catch { continue; }
-    if (response.headers.get("X-TM-Installation-Id") !== link.installationId) continue;
     const value = await response.json().catch(() => undefined);
-    if (response.ok && value?.ok && value.data?.userId === link.userId) return channel.id;
+    if (response.ok && value?.ok && value.data?.userId === link.userId) return channel;
     if (value?.error?.message) error = value.error.message;
-    if (response.status < 500) break;
+    if (value?.error?.code === "invalid_recovery" && response.headers.get("X-TM-Installation-Id") === link.installationId || value?.error?.code === "token_taken") break;
   }
   throw Error(error);
 }

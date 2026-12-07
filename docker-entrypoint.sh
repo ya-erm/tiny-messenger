@@ -6,9 +6,8 @@ test -r /app/.next/BUILD_ID || { echo "Missing compiled release" >&2; exit 1; }
 test -w /app/data || { echo "Data directory must be writable by uid 1001" >&2; exit 1; }
 
 # Bring the SQLite schema up to date before the app opens it. Only applies
-# migrations that have not run yet; a no-op on every later start. Litestream
-# may briefly hold SQLite's write lock when both containers restart together,
-# so retry the migration check before letting Docker restart the whole service.
+# migrations that have not run yet. Retry transient SQLite lock errors before
+# letting Docker restart the service.
 migration_attempt=1
 migration_attempts=6
 

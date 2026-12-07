@@ -43,6 +43,7 @@ services:
       RTC_STUN_URLS: "${RTC_STUN_URLS:-stun:stun.l.google.com:19302}"
       RTC_TURN_URLS: ${RTC_TURN_URLS:-}
       RTC_TURN_SECRET: ${RTC_TURN_SECRET:-}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
       ATTACHMENTS_S3_ENDPOINT: ${ATTACHMENTS_S3_ENDPOINT:-https://storage.yandexcloud.net}
       ATTACHMENTS_S3_REGION: ${ATTACHMENTS_S3_REGION:-ru-central1}
       ATTACHMENTS_S3_BUCKET: ${ATTACHMENTS_S3_BUCKET:-}
@@ -81,32 +82,6 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-
-  # Continuous off-site backup of the SQLite database. Runs as the same uid as
-  # the app so it can create its shadow directory next to the database file.
-  # Exactly one Litestream instance may replicate a given database.
-  # Opt-in: set COMPOSE_PROFILES=backup in .env once the bucket is configured.
-  litestream:
-    image: litestream/litestream:0.5.18@sha256:513bff62a88fc0c86c73d27333c41c54c89fe890a7c32a551600adff9309b11b
-    profiles: ["backup"]
-    restart: unless-stopped
-    user: "1001:1001"
-    entrypoint: ["/bin/bash", "/etc/litestream-entrypoint.sh"]
-    command: ["replicate", "-config", "/etc/litestream.yml"]
-    environment:
-      LITESTREAM_ACCESS_KEY_ID: ${LITESTREAM_ACCESS_KEY_ID:-}
-      LITESTREAM_SECRET_ACCESS_KEY: ${LITESTREAM_SECRET_ACCESS_KEY:-}
-      LITESTREAM_BUCKET: ${LITESTREAM_BUCKET:-}
-      LITESTREAM_PATH: ${LITESTREAM_PATH:-messenger}
-      LITESTREAM_ENDPOINT: ${LITESTREAM_ENDPOINT:-https://storage.yandexcloud.net}
-      LITESTREAM_REGION: ${LITESTREAM_REGION:-ru-central1}
-    volumes:
-      - ./data:/app/data
-      - ./deploy/litestream.yml:/etc/litestream.yml:ro
-      - ./deploy/litestream-entrypoint.sh:/etc/litestream-entrypoint.sh:ro
-    depends_on:
-      messenger:
-        condition: service_healthy
 
   turn:
     image: coturn/coturn:4.16.0-r0

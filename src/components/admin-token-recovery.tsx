@@ -41,7 +41,7 @@ export function AdminTokenRecovery({ userId }: { userId: string }) {
       {busy ? "Создаём ссылку…" : "Создать ссылку восстановления"}
     </button>
     {link ? <>
-      <p className="form-hint">Одноразовая ссылка действует 30 минут. Передайте её владельцу аккаунта.</p>
+      <p className="form-hint">Одноразовая ссылка действует час. Передайте её владельцу аккаунта.</p>
       <div className="admin-recovery-link">
         <input aria-label="Ссылка восстановления" type="text" readOnly value={link} onFocus={event => event.currentTarget.select()} />
         <button className="secondary-button" type="button" onClick={() => {

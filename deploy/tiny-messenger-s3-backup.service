@@ -1,0 +1,17 @@
+[Unit]
+Description=Tiny Messenger nightly SQLite snapshot to private S3
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+ConditionPathExists=/root/.config/tiny-messenger/s3-backup.env
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/tiny-messenger
+ExecStart=/bin/bash /root/tiny-messenger/scripts/run-s3-backup.sh
+TimeoutStartSec=180
+CPUQuota=15%
+MemoryMax=96M
+Nice=15
+IOSchedulingClass=idle
+NoNewPrivileges=true

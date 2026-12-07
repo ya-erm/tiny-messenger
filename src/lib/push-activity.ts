@@ -1,7 +1,7 @@
 import "server-only";
 
 // Restarting expires activity (fail open for push). No heartbeat writes to SQLite
-// or Litestream/S3. Shared global also spans Next's server module chunks.
+// or database backups. Shared global also spans Next's server module chunks.
 const scope = globalThis as typeof globalThis & { __tmPushActivity?: Map<string, Map<string, number>> };
 const users = scope.__tmPushActivity ??= new Map<string, Map<string, number>>();
 const rankingScope = globalThis as typeof globalThis & { __tmPushLatestDevice?: Map<string, { endpoint: string; at: number; seen: number }> };

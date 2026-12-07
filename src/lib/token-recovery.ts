@@ -6,7 +6,7 @@ import { write } from "@/lib/db";
 import { identityStore, recordIdentity } from "@/lib/replication/identity";
 import type { UserRecord } from "@/lib/types";
 
-const RECOVERY_TTL_MS = 30 * 60_000;
+const RECOVERY_TTL_MS = 60 * 60_000;
 const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const RECOVERY_CODE = /^[A-Za-z0-9_-]{43}$/;
 const NATIVE_TOKEN = /^msg_[A-Za-z0-9_-]{16}$/;
@@ -49,11 +49,15 @@ export function issueTokenRecovery(admin: UserRecord, userId: unknown) {
   });
 }
 
-export function redeemTokenRecovery({ userId, code, replacementToken }: Record<string, unknown>) {
+export function parseRecoveryRequest({ userId, code, replacementToken, installationId }: Record<string, unknown>) {
   if (typeof userId !== "string" || !USER_ID.test(userId) ||
       typeof code !== "string" || !RECOVERY_CODE.test(code) ||
-      typeof replacementToken !== "string" || !NATIVE_TOKEN.test(replacementToken)) invalidRecovery();
+      typeof replacementToken !== "string" || !NATIVE_TOKEN.test(replacementToken) ||
+      installationId !== undefined && (typeof installationId !== "string" || !/^[a-z0-9-]{1,64}$/.test(installationId))) invalidRecovery();
+  return { userId, code, replacementToken, installationId: installationId as string | undefined };
+}
 
+export function redeemTokenRecovery({ userId, code, replacementToken }: ReturnType<typeof parseRecoveryRequest>) {
   return write(async tx => {
     const store = identityStore(tx);
     const recovery: Recovery | null = await store.get("token-recovery", userId);
@@ -65,17 +69,19 @@ export function redeemTokenRecovery({ userId, code, replacementToken }: Record<s
     const tokenHash = hashToken(replacementToken);
     if (recovery.redeemedHash) {
       if (recovery.redeemedHash !== tokenHash || user.tokenHash !== tokenHash) invalidRecovery();
-      return { userId };
+      const operation = await store.get("identity-operations", recovery.operationId);
+      if (!operation) invalidRecovery();
+      return { userId, operation };
     }
     if (recovery.generation !== hashToken(user.tokenHash)) invalidRecovery();
     if (await tx.user.findUnique({ where: { tokenHash } })) {
       throw new ApiError(409, "token_taken", "Сгенерируйте другой токен.");
     }
 
-    await recordIdentity(tx, userId, { id: recovery.operationId, kind: "token", tokenHash, previousTokenHash: user.tokenHash });
+    const operation = await recordIdentity(tx, userId, { id: recovery.operationId, kind: "token", tokenHash, previousTokenHash: user.tokenHash });
     const updated = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { tokenHash: true } });
     if (updated.tokenHash !== tokenHash) invalidRecovery();
     await store.put("token-recovery", userId, { ...recovery, redeemedHash: tokenHash });
-    return { userId };
+    return { userId, operation };
   });
 }

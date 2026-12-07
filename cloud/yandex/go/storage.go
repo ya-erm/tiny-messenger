@@ -49,7 +49,7 @@ func fileSettings() FileSettings {
 		panicError("Invalid attachment prefix")
 	}
 	v.Enabled = v.Bucket != "" && v.AccessKey != "" && v.Secret != ""
-	if backup := os.Getenv("LITESTREAM_BUCKET"); v.Enabled && backup != "" && (v.Bucket == backup || v.PreviousBucket == backup) {
+	if backup := os.Getenv("BACKUP_S3_BUCKET"); v.Enabled && backup != "" && (v.Bucket == backup || v.PreviousBucket == backup) {
 		panicError("Attachments require a separate bucket")
 	}
 	v.MaxFile = envInt("ATTACHMENTS_MAX_FILE_BYTES", 50*1024*1024, 5*1024*1024*1024)

@@ -19,7 +19,7 @@ export function attachmentSettings() {
   const url = new URL(endpoint);
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new Error("Attachment endpoint must use HTTPS");
   const enabled = Boolean(bucket && accessKeyId && secretAccessKey);
-  if (enabled && process.env.LITESTREAM_BUCKET && [bucket, previousBucket].includes(process.env.LITESTREAM_BUCKET)) throw new Error("Attachments require a separate bucket");
+  if (enabled && process.env.BACKUP_S3_BUCKET && [bucket, previousBucket].includes(process.env.BACKUP_S3_BUCKET)) throw new Error("Attachments require a separate bucket");
   return {
     endpoint, region, bucket, previousBucket: previousBucket !== bucket ? previousBucket : "", credentials: { accessKeyId, secretAccessKey }, prefix,
     enabled,

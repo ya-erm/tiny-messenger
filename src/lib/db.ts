@@ -26,8 +26,7 @@ const globalScope = globalThis as typeof globalThis & {
 
 export const prisma = globalScope.__messengerPrisma ??= createClient();
 
-// WAL lets readers proceed while a write is in flight and gives Litestream a
-// journal to replicate; foreign keys are off by default in SQLite.
+// WAL lets readers proceed during a write. SQLite foreign keys are off by default.
 export function ready() {
   return globalScope.__messengerPrismaReady ??= (async () => {
     await prisma.$queryRawUnsafe("PRAGMA journal_mode = WAL");

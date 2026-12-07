@@ -74,23 +74,27 @@ export async function exportDatabase(databaseFile, outputFile) {
   }
 }
 
+export async function snapshotDatabase(databaseFile, snapshotFile) {
+  const handle = await open(snapshotFile, "wx", 0o600);
+  await handle.close();
+  const source = new Database(databaseFile, { readonly: true, fileMustExist: true, timeout: 5000 });
+  try {
+    source.pragma("cache_size = -2048");
+    // Include committed WAL data without copying the live SQLite file.
+    await source.backup(snapshotFile);
+  } finally {
+    source.close();
+  }
+}
+
 export async function exportDatabasePair(databaseFile, outputPrefix) {
   await mkdir(path.dirname(outputPrefix), { recursive: true, mode: 0o700 });
   const temporary = await mkdtemp(path.join(path.dirname(outputPrefix), ".sqlite-snapshot-"));
   const snapshotFile = path.join(temporary, "snapshot.db");
   const jsonFile = `${outputPrefix}.json.gz`;
   const sqliteFile = `${outputPrefix}.db.gz`;
-  let source;
   try {
-    const handle = await open(snapshotFile, "wx", 0o600);
-    await handle.close();
-    source = new Database(databaseFile, { readonly: true, fileMustExist: true, timeout: 5000 });
-    source.pragma("cache_size = -2048");
-    // SQLite's online backup API includes committed WAL data without copying
-    // the live .db file or pausing Messenger/Litestream.
-    await source.backup(snapshotFile);
-    source.close();
-    source = undefined;
+    await snapshotDatabase(databaseFile, snapshotFile);
     const summary = await exportDatabase(snapshotFile, jsonFile);
     await pipeline(createReadStream(snapshotFile), createGzip({ level: 6 }),
       createWriteStream(`${sqliteFile}.partial`, { flags: "wx", mode: 0o600 }));
@@ -101,7 +105,6 @@ export async function exportDatabasePair(databaseFile, outputPrefix) {
       databaseBytes: (await stat(snapshotFile)).size,
     };
   } finally {
-    source?.close();
     await rm(`${sqliteFile}.partial`, { force: true });
     await rm(temporary, { recursive: true, force: true });
   }
