@@ -974,7 +974,7 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .yandex-login-brand { display: inline-flex; align-items: center; gap: 2px; }
 .yandex-login-brand img { flex: none; }
 .welcome-channel { margin-top: 14px; }
-.welcome-channel > summary { display: flex; align-items: center; gap: 6px; min-height: 32px; width: fit-content; color: var(--muted); font-size: 11px; cursor: pointer; list-style: none; flex-wrap: wrap; }
+.welcome-channel > summary { display: flex; align-items: center; gap: 6px; min-height: 32px; width: fit-content; max-width: 100%; color: var(--muted); font-size: 11px; cursor: pointer; list-style: none; }
 .welcome-channel-status { font-variant-numeric: tabular-nums; }
 .welcome-channel > summary::-webkit-details-marker { display: none; }
 .welcome-channel > summary::after { content: ""; flex: 0 0 14px; height: 14px; background: var(--select-chevron) center / contain no-repeat; }
