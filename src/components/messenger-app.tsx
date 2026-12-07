@@ -2710,7 +2710,7 @@ function WelcomeScreen({ busy, notice, sharedLabel, onRegister, onLogin, appInst
       </div>
     </section>
     <section className="welcome-card">
-      <div className="mode-tabs"><button className={mode === "new" ? "active" : ""} onClick={() => setMode("new")}>Регистрация</button><button className={mode === "login" ? "active" : ""} onClick={() => setMode("login")}>Войти</button></div>
+      <div className="mode-tabs"><button className={mode === "new" ? "active" : ""} onClick={() => setMode("new")}>Регистрация</button><button className={mode === "login" ? "active" : ""} onClick={() => setMode("login")}>Вход</button></div>
       {sharedLabel ? <div className="shared-link-invite"><Glyph name="user" /><span><strong>{sharedLabel}</strong> приглашает вас в диалог. После входа чат откроется автоматически.</span></div> : null}
       {mode === "new" ? (
         <form onSubmit={(event) => { event.preventDefault(); void onRegister(name.trim() || suggestion, nickname); }}>
@@ -2741,10 +2741,7 @@ function WelcomeScreen({ busy, notice, sharedLabel, onRegister, onLogin, appInst
         </form>
       )}
       <YandexAccount disabled={busy} />
-      <details className="welcome-channel">
-        <summary>Канал связи</summary>
-        <ApiChannelSelector />
-      </details>
+      <ApiChannelSelector collapsible />
       {notice && <p className="inline-error">{notice}</p>}
     </section>
   </main>;
