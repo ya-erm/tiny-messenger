@@ -238,6 +238,16 @@ func handleHTTP(ctx context.Context, event, config M, id string, provider func()
 	if token == "" {
 		token = headers["x-api-key"]
 	}
+	if path == "/api/admin/token-recovery" && method == "POST" {
+		respond(200, sv.issueTokenRecovery(ctx, token, body))
+		return
+	}
+	if path == "/api/auth/recovery" && method == "POST" {
+		data := sv.redeemTokenRecovery(ctx, body)
+		flush()
+		respond(200, data)
+		return
+	}
 	if path == "/api/auth/session" && method == "POST" {
 		token = strings.TrimSpace(s(body, "token"))
 	}

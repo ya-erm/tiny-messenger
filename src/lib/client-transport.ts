@@ -143,7 +143,7 @@ export async function checkChannels(onResult?:(result:Measurement)=>void,options
 function retrySafe(path:string,init:RequestInit){
  if(!init.method||["GET","HEAD","OPTIONS"].includes(init.method))return true;
  if(init.method!=="POST")return false;
- if(["/api/auth/session","/api/sync","/api/changes","/api/messages/poll"].includes(path))return true;
+ if(["/api/auth/session","/api/auth/recovery","/api/sync","/api/changes","/api/messages/poll"].includes(path))return true;
  let body:any;try{body=JSON.parse(String(init.body));}catch{return false;}
  return path==="/api/auth/yandex/finish"&&typeof body.proof==="string"&&typeof body.verifier==="string"||path==="/api/mutations"&&typeof body.operationId==="string"||path==="/api/auth/register"&&typeof body.clientRequestId==="string"&&typeof body.registrationToken==="string"||path==="/api/me/token"&&typeof body.operationId==="string"&&typeof body.replacementToken==="string"||path==="/api/client/telemetry"&&typeof body.id==="string";
 }

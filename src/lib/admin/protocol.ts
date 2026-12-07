@@ -2,7 +2,7 @@ import {timelineDevice} from "./timeline";
 import {ApiError} from "@/lib/api";
 import {validTimeZone,rangeValid,type AdminRange} from "./time";
 import {summarizeAdmin,projectAdminRow} from "./data";
-// Read-only administration, with an explicit projection of public account fields.
+// Administration uses an explicit allowlist and projects public account fields.
 export function adminAllowed(userId: string, allowlist: string) {
   return allowlist.split(",").map(value => value.trim()).filter(Boolean).includes(userId);
 }

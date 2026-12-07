@@ -9,6 +9,8 @@ await rm(path.join(stage,'src/app'),{recursive:true});await rm(path.join(stage,'
 for(const file of ['layout.tsx','globals.css','manifest.ts'])await cp(path.join(root,'src/app',file),path.join(stage,'src/app',file));
 await mkdir(path.join(stage,'src/app/auth/yandex/callback'),{recursive:true});
 await cp(path.join(root,'src/app/auth/yandex/callback/page.tsx'),path.join(stage,'src/app/auth/yandex/callback/page.tsx'));
+await mkdir(path.join(stage,'src/app/auth/recover'),{recursive:true});
+await cp(path.join(root,'src/app/auth/recover/page.tsx'),path.join(stage,'src/app/auth/recover/page.tsx'));
 await mkdir(path.join(stage,'src/app/admin'),{recursive:true});
 await cp(path.join(root,'src/app/admin/page.tsx'),path.join(stage,'src/app/admin/page.tsx'));
 await writeFile(path.join(stage,'src/app/page.tsx'),`"use client";

@@ -398,13 +398,17 @@ func summarizeAdmin(users, records []M, options M) M {
 	return M{"users": recordsOf(result), "timeZone": zone, "range": period, "windowStart": windowStart, "today": today, "generatedAt": now()}
 }
 func recordsOf(v []M) A { return records(v) }
-func (sv *Service) admin(ctx context.Context, user M, action string, params url.Values) M {
-	allowed := false
-	for _, id := range strings.Split(s(sv.Config, "adminIDs"), ",") {
-		if strings.TrimSpace(id) == s(user, "id") {
-			allowed = true
+func adminAllowed(userID, allowlist string) bool {
+	for _, id := range strings.Split(allowlist, ",") {
+		if strings.TrimSpace(id) == userID && userID != "" {
+			return true
 		}
 	}
+	return false
+}
+
+func (sv *Service) admin(ctx context.Context, user M, action string, params url.Values) M {
+	allowed := adminAllowed(s(user, "id"), s(sv.Config, "adminIDs"))
 	if action == "access" {
 		return M{"admin": allowed}
 	}

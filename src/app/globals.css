@@ -1357,3 +1357,9 @@ select, .admin-zone-control select, .api-channel-controls select, .reaction-cata
 .admin-graph-section .admin-chart-heading p { margin: 7px 0 0; font-size: 11px; }
 .admin-graph-zoom { overflow: visible; }
 @media (max-width: 640px) { .admin-graph-scroll { max-height: none; } }
+
+.recovery-shell { grid-template-columns: minmax(0, 1fr); }
+.recovery-copy { margin: 8px 0; }
+.admin-token-recovery { margin-block: 12px; }
+.admin-recovery-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.admin-recovery-link input { flex: 1 1 200px; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
