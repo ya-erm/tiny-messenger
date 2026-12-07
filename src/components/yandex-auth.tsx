@@ -45,7 +45,10 @@ export function YandexAccount({token = "", userId, selectedAvatar, onSelectAvata
       {link.conflict ? <p className="inline-error" role="alert">Конфликт привязок. Используйте резервный токен.</p> : null}
     </> : <>
       {token ? <p className="form-hint">Привяжите аккаунт для входа без токена.</p> : null}
-      <button type="button" className="secondary-button wide" disabled={disabled || busy || !!token && !link} onClick={openYandex}>{busy ? "Открываем Яндекс…" : token ? "Привязать Яндекс ID" : "Войти через Яндекс"}</button>
+      <button type="button" className={token ? "secondary-button wide" : "secondary-button yandex-login-button"} disabled={disabled || busy || !!token && !link} onClick={openYandex}>
+        {!token ? <span className="yandex-login-logo" aria-hidden="true">Я</span> : null}
+        {busy ? "Открываем Яндекс…" : token ? "Привязать Яндекс ID" : "Войти через Яндекс"}
+      </button>
     </>}
     {error ? <p className="inline-error" role="alert">{error}</p> : null}
   </div>;
