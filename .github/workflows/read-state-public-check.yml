@@ -1,0 +1,29 @@
+name: Verify public chat read state release
+on:
+  push:
+    branches: ['build/tm-chat-read-state-final']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Check public version and client bundle
+        run: |
+          python3 - <<'PYCODE'
+          import hashlib, json, urllib.request
+          def fetch(url):
+              request = urllib.request.Request(url, headers={"Accept-Encoding": "identity", "Cache-Control":"no-cache"})
+              with urllib.request.urlopen(request, timeout=15) as response:
+                  assert response.status == 200
+                  return response.read()
+          base = "https://tm.ya-erm.ru"
+          assert json.loads(fetch(base + "/api/health"))["ok"]
+          html = fetch(base + "/").decode()
+          for path, digest in {'/_next/static/chunks/8172-4236fc6d818faa7e.js': '19d5904fdcc6ebf6cdfad4eff7563995bce9f8230e010b3053009e3a2b939f95', '/_next/static/chunks/5212-8ef80b16753dff18.js': 'dbd06603a056a6b977a14d3c08a931bda0005f0096f02236645e66b2b892270c'}.items():
+              assert path in html
+              assert hashlib.sha256(fetch(base + path)).hexdigest() == digest
+          assert json.loads(fetch("https://gh.tm.ya-erm.ru/version.json"))["data"]["version"] == "0.19.16"
+          print("Public HTTPS health, exact chat client and mirror version verified")
+          PYCODE
