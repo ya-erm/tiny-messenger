@@ -2,15 +2,14 @@
 
 import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
 
-type ScrollMessage = { id: string; fromUserId: string; sentAt: string };
+type ScrollMessage = { id: string };
 type Anchor = { messageId: string } | "latest" | null;
 
-export function useConversationScroll(
+export function useConversationScroll<Message extends ScrollMessage>(
   streamRef: RefObject<HTMLDivElement | null>,
   scope: string | null,
-  messages: readonly ScrollMessage[],
-  userId: string | undefined,
-  readAt: string,
+  messages: readonly Message[],
+  isUnread: (message: Message) => boolean,
   active: boolean,
   preferredMessageId?: string,
 ) {
@@ -39,11 +38,11 @@ export function useConversationScroll(
     if (position.current.scope === scope) return;
     // Snapshot the unread target once, before opening the chat advances its
     // read watermark. Polling/read receipts must not choose a different row.
-    const unread = messages.find((message) => message.fromUserId !== userId && message.sentAt > readAt);
+    const unread = messages.find(isUnread);
     const preferred = messages.find((message) => message.id === preferredMessageId);
     position.current = { scope, anchor: scope ? (preferred ? { messageId: preferred.id } : unread ? { messageId: unread.id } : "latest") : null };
     if (active) align();
-  }, [scope, messages, userId, readAt, active, align, preferredMessageId]);
+  }, [scope, messages, isUnread, active, align, preferredMessageId]);
 
   useLayoutEffect(() => {
     const stream = streamRef.current;

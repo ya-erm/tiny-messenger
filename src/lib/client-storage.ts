@@ -10,6 +10,22 @@ export interface CachedSnapshot {
   contacts: PublicContact[]; messages: PublicMessage[]; groups: PublicGroup[];
   groupMessages: PublicGroupMessage[]; hiddenPeerIds: string[];
   readStates: Array<Pick<ReadStateRecord, "chatId" | "lastDeliveredAt" | "lastReadAt">>; syncedAt: string; cursor?: string; installationId?: string;
+  localReadIds?: string[];
+}
+export interface ReadReceipt {
+  chatKey: string;
+  kind: "peer" | "group";
+  messageId: string;
+  sentAt: string;
+}
+interface StoredReadReceipt extends ReadReceipt {
+  attempts: number;
+  nextAttemptAt: number;
+}
+interface LocalReads {
+  fingerprint: string;
+  ids: string[];
+  pending: StoredReadReceipt[];
 }
 export interface QueuedMutation {
   operationId: string; userId: string; channel: ChannelId; operation: Mutation | QueuedMessage;
@@ -86,6 +102,64 @@ export async function cachePeerProfile(userId: string, channel: ChannelId, user:
     await result(store.put({ fingerprint: peerProfileKey(userId, channel, user.id), user, checkedAt }));
   });
 }
+const localReadsKey = (userId: string) => "read:" + userId;
+
+async function localReads(userId: string): Promise<LocalReads | undefined> {
+  return transaction("profiles", "readonly", store => result(store.get(localReadsKey(userId))));
+}
+
+export async function rememberReadMessages(userId: string, ids: string[], receipt?: ReadReceipt) {
+  if (!ids.length) return;
+  const fingerprint = localReadsKey(userId);
+  await transaction("profiles", "readwrite", async store => {
+    const current = await result(store.get(fingerprint)) as LocalReads | undefined;
+    const seen = new Set(current?.ids);
+    const previousSize = seen.size;
+    for (const id of ids) seen.add(id);
+    let pending = current?.pending ?? [];
+    if (receipt) {
+      const previous = pending.find(item => item.chatKey === receipt.chatKey);
+      if (!previous || previous.sentAt < receipt.sentAt || (previous.sentAt === receipt.sentAt && previous.messageId !== receipt.messageId)) {
+        pending = [...pending.filter(item => item.chatKey !== receipt.chatKey), { ...receipt, attempts: 0, nextAttemptAt: 0 }];
+      }
+    } else if (seen.size === previousSize) return;
+    await result(store.put({ fingerprint, ids: [...seen], pending } satisfies LocalReads));
+  });
+  if (receipt) changed();
+}
+
+const sendingReadReceipts = new Set<string>();
+export async function flushReadReceipts(userId: string, send: (receipt: ReadReceipt) => Promise<void>) {
+  const flush = async () => {
+    if (sendingReadReceipts.has(userId)) return false;
+    sendingReadReceipts.add(userId);
+    let confirmed = false;
+    try {
+      const pending = (await localReads(userId))?.pending ?? [];
+      for (const receipt of pending) {
+        if (receipt.nextAttemptAt > Date.now()) continue;
+        let delivered = false;
+        try { await send(receipt); delivered = true; confirmed = true; }
+        catch { /* The locally seen IDs remain read while confirmation is retried. */ }
+        await transaction("profiles", "readwrite", async store => {
+          const current = await result(store.get(localReadsKey(userId))) as LocalReads | undefined;
+          if (!current) return;
+          const index = current.pending.findIndex(item => item.chatKey === receipt.chatKey && item.messageId === receipt.messageId);
+          if (index < 0) return; // A newer position was recorded during the request.
+          if (delivered) current.pending.splice(index, 1);
+          else current.pending[index] = { ...receipt, attempts: receipt.attempts + 1,
+            nextAttemptAt: Date.now() + Math.min(60_000, 5000 * 2 ** receipt.attempts) };
+          await result(store.put(current));
+        });
+      }
+      return confirmed;
+    } finally { sendingReadReceipts.delete(userId); }
+  };
+  return navigator.locks
+    ? navigator.locks.request("tiny-messenger:reads:" + userId, { ifAvailable: true }, lock => lock ? flush() : false)
+    : flush();
+}
+
 export async function saveSnapshot(userId: string, channel: ChannelId, snapshot: CachedSnapshot) {
   if (snapshot.deletedMessageIds?.length) await hideCachedMessages(userId, snapshot.deletedMessageIds);
   await transaction("snapshots", "readwrite", async (store) => {
@@ -100,6 +174,12 @@ export async function saveSnapshot(userId: string, channel: ChannelId, snapshot:
       if (row.operation.type === "outbox.send" && confirmed.has(row.operationId)) await result(store.delete(row.operationId));
     }
   });
+  const readAt = new Map(snapshot.readStates.map(state => [state.chatId, state.lastReadAt ?? ""]));
+  const readIds = [
+    ...snapshot.messages.filter(message => message.toUserId === userId && (message.status === "read" || message.status === "answered")),
+    ...snapshot.groupMessages.filter(message => message.fromUserId !== userId && message.sentAt <= (readAt.get(message.groupId) ?? "")),
+  ].map(message => message.id);
+  await rememberReadMessages(userId, readIds);
   changed();
 }
 export async function channelSnapshot(userId: string, channel: ChannelId): Promise<CachedSnapshot | undefined> {
@@ -166,9 +246,10 @@ export async function hideCachedMessages(userId: string, ids: string[]) {
   }); changed();
 }
 export async function readCachedSnapshot(userId: string, channel: ChannelId): Promise<CachedSnapshot | undefined> {
-  const [rows, operations, deletions] = await Promise.all([
+  const [rows, operations, deletions, reads] = await Promise.all([
     transaction<SnapshotRow[]>("snapshots", "readonly", (store) => result(store.index("userId").getAll(userId))),
     queuedMutations(userId), transaction<Array<{ messageId: string }>>("deletions", "readonly", (store) => result(store.index("userId").getAll(userId))),
+    localReads(userId),
   ]);
   rows.sort((a, b) => (a.receivedAt || 0) - (b.receivedAt || 0));
   const preferredRow = rows.findLast((row) => row.channel === channel);
@@ -219,7 +300,7 @@ export async function readCachedSnapshot(userId: string, channel: ChannelId): Pr
     .sort((a, b) => a.sentAt.localeCompare(b.sentAt) || a.id.localeCompare(b.id)), groupMessages: [...groupMessages.values()].filter((item) => !hidden.has(item.id) && (!preferred || preferred.groups.some((group) => group.id === item.groupId)))
     .sort((a, b) => a.sentAt.localeCompare(b.sentAt) || a.id.localeCompare(b.id)),
     hiddenPeerIds: preferred?.hiddenPeerIds || [], readStates: preferred?.readStates || [], syncedAt: preferred?.syncedAt || new Date().toISOString(),
-    cursor: preferred?.cursor, installationId: preferred?.installationId };
+    cursor: preferred?.cursor, installationId: preferred?.installationId, localReadIds: reads?.ids };
 }
 const flushing = new Set<string>();
 export async function flushMutations(userId: string,
