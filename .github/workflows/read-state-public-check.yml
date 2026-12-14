@@ -18,12 +18,12 @@ jobs:
               with urllib.request.urlopen(request, timeout=15) as response:
                   assert response.status == 200
                   return response.read()
-          base = "https://tm.ya-erm.ru"
+          base = "https://vm.tm.ya-erm.ru"
           assert json.loads(fetch(base + "/api/health"))["ok"]
           html = fetch(base + "/").decode()
           for path, digest in {'/_next/static/chunks/8172-4236fc6d818faa7e.js': '19d5904fdcc6ebf6cdfad4eff7563995bce9f8230e010b3053009e3a2b939f95', '/_next/static/chunks/5212-8ef80b16753dff18.js': 'dbd06603a056a6b977a14d3c08a931bda0005f0096f02236645e66b2b892270c'}.items():
               assert path in html
               assert hashlib.sha256(fetch(base + path)).hexdigest() == digest
           assert json.loads(fetch("https://gh.tm.ya-erm.ru/version.json"))["data"]["version"] == "0.19.16"
-          print("Public HTTPS health, exact chat client and mirror version verified")
+          print("Direct VPS public HTTPS, exact chat client and web mirror verified")
           PYCODE
