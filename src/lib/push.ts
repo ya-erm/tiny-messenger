@@ -9,7 +9,7 @@ export interface PushPayload {
   body: string;
   tag: string;
   url: string;
-  kind?: "message" | "voice_invite" | "message_summary";
+  kind?: "message" | "voice_invite" | "message_summary" | "test";
   userId?: string;
   revision?: number;
   unreadCount?: number;
@@ -68,7 +68,7 @@ export async function sendPushToUser(userId: string, payload: PushPayload, optio
           keys: subscription.keys,
         },
         JSON.stringify(payload),
-        { TTL: payload.kind === "message_summary" ? 60 : 60 * 60, urgency: payload.silent ? "normal" : "high", timeout: 5000, ...(options.topic ? { topic: options.topic } : {}) },
+        { TTL: payload.kind === "message_summary" || payload.kind === "test" ? 60 : 60 * 60, urgency: payload.silent ? "normal" : "high", timeout: 5000, ...(options.topic ? { topic: options.topic } : {}) },
       );
       sent++;
     } catch (error) {

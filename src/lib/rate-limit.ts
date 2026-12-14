@@ -111,3 +111,10 @@ export function assertMessageRateLimit(request: Request, userId: string) {
 export function assertAttachmentUploadRateLimit(request: Request, userId: string) {
   consumeRateLimit({ request, identity: userId, scope: "attachment-upload", limit: positiveInteger(process.env.ATTACHMENTS_UPLOADS_PER_MINUTE, 10), windowMs: WINDOW_MS, code: "attachment_rate_limited", message: "Слишком много загрузок файлов. Повторите через минуту." });
 }
+
+export function assertPushTestRateLimit(request: Request, userId: string) {
+  consumeRateLimit({
+    request, identity: userId, scope: "push-test", limit: 3, windowMs: WINDOW_MS,
+    code: "push_test_rate_limited", message: "Тестовое уведомление можно отправить до трёх раз в минуту. Попробуйте чуть позже.",
+  });
+}
