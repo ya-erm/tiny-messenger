@@ -38,7 +38,7 @@ import {clearImageCache,enableImageCache} from "@/lib/image-cache";
 import { YandexAccount } from "@/components/yandex-auth";
 import { ApiChannelSelector } from "@/components/api-channel-selector";
 import { API_CHANNELS, STATIC_CLIENT, CHANNEL_EVENT, CHANNEL_KEY, fetchChannel, selectedChannel, selectedMode, type ChannelId } from "@/lib/client-transport";
-import { applyCloudChanges, cachePeerProfile, cachedPeerProfile, cacheProfile, cachedProfile, forgetCachedProfile, channelSnapshot, flushMutations, hideCachedMessages, queueMutation, readCachedSnapshot, resolveFailedSend, saveSnapshot, STORAGE_EVENT, type CachedSnapshot } from "@/lib/client-storage";
+import { applyCloudChanges, cachePeerProfile, cachedPeerProfile, cacheProfile, cachedProfile, forgetCachedProfile, channelSnapshot, flushMutations, flushReadReceipts, hideCachedMessages, queueMutation, readCachedSnapshot, rememberReadMessages, resolveFailedSend, saveSnapshot, STORAGE_EVENT, type CachedSnapshot } from "@/lib/client-storage";
 import type { Mutation } from "@/lib/mutations/protocol";
 
 function mutationBase(actorId: string) {
@@ -750,6 +750,14 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   const [groups, setGroups] = useState<PublicGroup[]>([]);
   const [groupMessages, setGroupMessages] = useState<PublicGroupMessage[]>([]);
   const [readStates, setReadStates] = useState<ReadState[]>([]);
+  const [localReads, setLocalReads] = useState<{ userId: string; ids: Set<string> }>();
+  const noteLocalReads = useCallback((userId: string, ids?: string[]) => {
+    if (!ids?.length) return;
+    setLocalReads(current => {
+      if (current?.userId === userId && ids.every(id => current.ids.has(id))) return current;
+      return { userId, ids: new Set([...(current?.userId === userId ? current.ids : []), ...ids]) };
+    });
+  }, []);
   const [selectedChat, setSelectedChat] = useState<ChatRef | null>(null);
   const messageStreamRef = useRef<HTMLDivElement>(null);
   const [pendingNotification, setPendingNotification] = useState<NotificationOpen | null>(null);
@@ -819,7 +827,6 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   const sidebarActionsRef = useRef<HTMLDivElement>(null);
   const initialPeerSelectionHandledRef = useRef(false);
   const conversationHistoryRef = useRef(false);
-  const readMarkInFlightRef = useRef<string | null>(null);
 
   useEffect(() => {
     const changed = () => setDocumentVisible(document.visibilityState === "visible");
@@ -924,6 +931,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
       setContacts(snapshot?.contacts || []); setMessages(snapshot?.messages || []);
       setGroups(snapshot?.groups || []); setGroupMessages(snapshot?.groupMessages || []);
       setHiddenPeerIds(snapshot?.hiddenPeerIds || []); setReadStates(snapshot?.readStates || []);
+      noteLocalReads(restored.id, snapshot?.localReadIds);
       if (snapshot?.installationId) setInstallationId(snapshot.installationId);
       setPhase("cached");
       return true;
@@ -1053,9 +1061,10 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     setGroups(data.groups);
     setGroupMessages(data.groupMessages);
     setReadStates(data.readStates);
+    if (user) noteLocalReads(user.id, data.localReadIds);
     observeMessageSound(data.messages, data.groupMessages, data.syncedAt);
     return data;
-  }, [observeMessageSound, request, token, user, channel, phase]);
+  }, [observeMessageSound, request, token, user, channel, phase, noteLocalReads]);
 
   const restoreLocalState = useCallback(async () => {
     if (!user || !token) return;
@@ -1065,7 +1074,8 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     setInstallationId(data.installationId || "vps-1");
     setContacts(data.contacts); setMessages(data.messages); setGroups(data.groups);
     setGroupMessages(data.groupMessages); setHiddenPeerIds(data.hiddenPeerIds); setReadStates(data.readStates);
-  }, [user, token, channel]);
+    noteLocalReads(user.id, data.localReadIds);
+  }, [user, token, channel, noteLocalReads]);
   const flushOutbox = useCallback(async () => {
     if (!user || !token) return;
     const send = <T,>(path: string, body: unknown, target: ChannelId, pinned: boolean) => {
@@ -1108,6 +1118,25 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     void flushOutbox().catch(() => {});
   }
   const cloudChannel = channel === "yandex-1" || (channel === "default" && installationId === "yandex-1");
+  const flushReadQueue = useCallback(async () => {
+    if (!user || !token || !navigator.onLine || activeTokenRef.current !== token) return;
+    const confirmed = await flushReadReceipts(user.id, async receipt => {
+      if (activeTokenRef.current !== token) throw Error("Сеанс завершён");
+      const resource = receipt.kind === "group" ? "group-messages" : "messages";
+      await fetchApi(`/api/${resource}/${receipt.messageId}/status`, {
+        method: "PATCH", body: JSON.stringify({ status: "read" }), signal: AbortSignal.timeout(8000),
+      }, token, channel);
+    });
+    if (confirmed && phase === "ready" && activeTokenRef.current === token) await refreshState();
+  }, [user, token, channel, phase, refreshState]);
+  useEffect(() => {
+    if (phase !== "ready" && phase !== "cached") return;
+    const flush = () => { void flushReadQueue().catch(() => {}); };
+    flush();
+    const interval = window.setInterval(flush, 5000);
+    window.addEventListener("online", flush);
+    return () => { window.clearInterval(interval); window.removeEventListener("online", flush); };
+  }, [phase, flushReadQueue]);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
@@ -1274,15 +1303,27 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     [readStates],
   );
 
-  // Unread is judged against the reader's own watermark rather than the
-  // message status: in a group the status is the sender-side aggregate.
+  const isUnreadMessage = useCallback((message: ChatMessage) => {
+    if (!user || message.fromUserId === user.id) return false;
+    if (localReads?.userId === user.id && localReads.ids.has(message.id)) return false;
+    if (isDirectMessage(message)) {
+      if (message.status === "read" || message.status === "answered") return false;
+      if (cloudChannel) return true;
+      return message.sentAt > (readCursors.get(message.fromUserId) ?? "");
+    }
+    // A group message's status describes delivery to the group, not this reader.
+    return message.sentAt > (readCursors.get(message.groupId) ?? "");
+  }, [user, localReads, cloudChannel, readCursors]);
+
+  // Both screens derive their state from the same merged message history.
   const chatSummaries = useMemo(() => {
     const result = new Map<string, { last: ChatMessage | undefined; unread: number }>();
     const note = (ref: ChatRef, message: ChatMessage) => {
       const key = chatKey(ref);
       const summary = result.get(key) ?? { last: undefined, unread: 0 };
-      summary.last = message;
-      if (message.fromUserId !== user?.id && (cloudChannel && isDirectMessage(message) ? message.status !== "read" && message.status !== "answered" : message.sentAt > (readCursors.get(ref.id) ?? ""))) summary.unread += 1;
+      if (!summary.last || message.sentAt > summary.last.sentAt
+        || (message.sentAt === summary.last.sentAt && message.id > summary.last.id)) summary.last = message;
+      if (isUnreadMessage(message)) summary.unread += 1;
       result.set(key, summary);
     };
     for (const message of messages) {
@@ -1290,7 +1331,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     }
     for (const message of groupMessages) note({ kind: "group", id: message.groupId }, message);
     return result;
-  }, [groupMessages, messages, readCursors, user?.id, cloudChannel]);
+  }, [groupMessages, messages, user?.id, isUnreadMessage]);
   useEffect(() => { if (phase === "ready" || phase === "cached") onUnread?.([...chatSummaries.values()].reduce((sum, item) => sum + item.unread, 0)); }, [chatSummaries, onUnread, phase]);
 
 
@@ -1479,8 +1520,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     messageStreamRef,
     selectedEntry && user ? `${user.id}:${chatKey(selectedEntry.ref)}:${focusedNotification?.chat === chatKey(selectedEntry.ref) ? focusedNotification.nonce : ""}` : null,
     conversation,
-    user?.id,
-    selectedChat ? readCursors.get(selectedChat.id) ?? "" : "",
+    isUnreadMessage,
     (phase === "ready" || phase === "cached") && viewVisible && documentVisible,
     selectedChat && focusedNotification?.chat === chatKey(selectedChat) ? focusedNotification.id : undefined,
   );
@@ -1771,23 +1811,20 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     setPendingSentMessage(null);
   }, [conversation, pendingSentMessage, selectedChat, scrollToLatest]);
 
-  // Opening a chat reads it: the watermark moves up to the newest incoming
-  // message, which covers everything before it. One request per new message.
+  // Persist the messages shown in the open chat before awaiting a server receipt.
+  // Exact IDs keep a late-arriving message unread even if its timestamp is older.
   useEffect(() => {
-    if (phase !== "ready" || !viewVisible || !documentVisible || !selectedChat || !user || document.visibilityState !== "visible") return;
-    const explicitReceipts = cloudChannel && selectedChat.kind === "peer";
-    const latest = conversation.filter((message) => message.fromUserId !== user.id && (!explicitReceipts || message.status !== "read")).at(-1);
-    if (!latest || (!explicitReceipts && latest.sentAt <= (readCursors.get(selectedChat.id) ?? ""))) return;
-    if (readMarkInFlightRef.current === latest.id) return;
-    readMarkInFlightRef.current = latest.id;
-    const resource = selectedChat.kind === "group" ? "group-messages" : "messages";
-    void request(`/api/${resource}/${latest.id}/status`, {
-      method: "PATCH",
-      body: JSON.stringify({ status: "read" }),
-    })
-      .then(() => refreshState())
-      .catch(() => { readMarkInFlightRef.current = null; });
-  }, [conversation, documentVisible, readCursors, refreshState, request, selectedChat, user, viewVisible, cloudChannel, phase]);
+    if ((phase !== "ready" && phase !== "cached") || !viewVisible || !documentVisible || !selectedChat || !user
+      || document.visibilityState !== "visible") return;
+    const unread = conversation.filter(isUnreadMessage);
+    const latest = unread.at(-1);
+    if (!latest) return;
+    const ids = unread.map(message => message.id);
+    noteLocalReads(user.id, ids);
+    void rememberReadMessages(user.id, ids, {
+      chatKey: chatKey(selectedChat), kind: selectedChat.kind, messageId: latest.id, sentAt: latest.sentAt,
+    }).then(flushReadQueue).catch(() => {});
+  }, [phase, viewVisible, documentVisible, selectedChat, user, conversation, isUnreadMessage, noteLocalReads, flushReadQueue]);
 
   async function answer(messageId: string, optionId: string) {
     try {
