@@ -1,0 +1,38 @@
+name: Build test push release
+on:
+  push:
+    branches: ['build/tm-test-push-final']
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: bc68bad7af21ec049635e56955be660b0d39b0ef
+          persist-credentials: false
+      - name: Build Linux release
+        env:
+          RUNTIME_IMAGE: node@sha256:0e5f906573693feaa1e21057ebdcfdb5bd5021f050b2dc7c9deceb629c7da2a8
+          BUILD_CPUS: '2'
+          BUILD_MEMORY_MB: '4096'
+          BUILD_NODE_HEAP_MB: '2048'
+          NEXT_PUBLIC_CLOUD_API_ORIGIN: "https://d5dbsbpos3rfligv4k7h.nnekmrav.apigw.yandexcloud.net"
+          NEXT_PUBLIC_VPS_MIRROR_HOST: "vm.tm.ya-erm.ru"
+          NEXT_PUBLIC_VM2_CHANNEL: ""
+          NEXT_PUBLIC_API_CHANNELS: "[{\"id\":\"default\",\"name\":\"По умолчанию\",\"alias\":\"default\",\"origin\":\"https://api.tm.ya-erm.ru\"},{\"id\":\"vps-1\",\"name\":\"Канал 1\",\"alias\":\"pro-vm\",\"origin\":\"https://ch-1.api.tm.ya-erm.ru\",\"voice\":true},{\"id\":\"yandex-1\",\"name\":\"Канал 2\",\"alias\":\"ya\",\"origin\":\"https://d5dbsbpos3rfligv4k7h.nnekmrav.apigw.yandexcloud.net\"},{\"id\":\"vps-direct\",\"name\":\"Канал 3\",\"alias\":\"vm\",\"origin\":\"https://ch-3.api.tm.ya-erm.ru\",\"voice\":true},{\"id\":\"vps-2\",\"name\":\"Канал 4\",\"alias\":\"vm-2\",\"origin\":\"https://ch-4.api.tm.ya-erm.ru\"}]"
+        run: bash scripts/build-release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tm-test-push
+          path: |
+            releases/artifacts/bc68bad7af21ec049635e56955be660b0d39b0ef/app.tar.gz
+            releases/artifacts/bc68bad7af21ec049635e56955be660b0d39b0ef/runtime-image
+            releases/artifacts/bc68bad7af21ec049635e56955be660b0d39b0ef/dependencies-key
+            releases/artifacts/bc68bad7af21ec049635e56955be660b0d39b0ef/revision
+            releases/artifacts/bc68bad7af21ec049635e56955be660b0d39b0ef/SHA256SUMS
+          retention-days: 2
+          compression-level: 0
+          if-no-files-found: error
