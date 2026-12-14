@@ -1,0 +1,29 @@
+name: Verify public test notification release
+on:
+  push:
+    branches: ['build/tm-test-push-final']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Check public version and client bundle
+        run: |
+          python3 - <<'PYCODE'
+          import hashlib, json, urllib.request
+          def fetch(url):
+              request = urllib.request.Request(url, headers={"Accept-Encoding": "identity", "Cache-Control":"no-cache"})
+              with urllib.request.urlopen(request, timeout=15) as response:
+                  assert response.status == 200
+                  return response.read()
+          base = "https://vm.tm.ya-erm.ru"
+          assert json.loads(fetch(base + "/api/health"))["ok"]
+          html = fetch(base + "/").decode()
+          for path, digest in {'/_next/static/chunks/8172-07bf12ab4e7cee08.js': '8fb79960b48b465596c0dcc5260f3cadd5629852fd5106795a786ab37aad13e4'}.items():
+              assert path in html
+              assert hashlib.sha256(fetch(base + path)).hexdigest() == digest
+          
+          print("Direct VPS public HTTPS, exact chat client and web mirror verified")
+          PYCODE
