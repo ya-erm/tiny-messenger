@@ -12,10 +12,21 @@ export interface CachedSnapshot {
   readStates: Array<Pick<ReadStateRecord, "chatId" | "lastDeliveredAt" | "lastReadAt">>; syncedAt: string; cursor?: string; installationId?: string;
 }
 export interface QueuedMutation {
-  operationId: string; userId: string; channel: ChannelId; operation: Mutation;
+  operationId: string; userId: string; channel: ChannelId; operation: Mutation | QueuedMessage;
   senderName: string; state: "queued" | "waiting" | "accepted" | "failed";
   nextAttemptAt: number; attempts: number; error?: string;
+  queuedAt?: number;
+  confirmedMessage?: PublicMessage | PublicGroupMessage;
 }
+export interface QueuedMessage {
+  type: "outbox.send";
+  operationId: string;
+  occurredAt: string;
+  message: PublicMessage | PublicGroupMessage;
+}
+const MAX_SEND_ATTEMPTS = 3;
+const isSend = (operation: QueuedMutation["operation"]) => operation.type === "message.create" || operation.type === "outbox.send";
+const encode = (operation: QueuedMutation["operation"]) => operation.type === "outbox.send" ? JSON.stringify(operation) : serializeMutation(operation);
 interface SnapshotRow { key: string; userId: string; channel: ChannelId; snapshot: CachedSnapshot; receivedAt?: number }
 let databasePromise: Promise<IDBDatabase> | undefined;
 function openDatabase() {
@@ -82,6 +93,13 @@ export async function saveSnapshot(userId: string, channel: ChannelId, snapshot:
     const receivedAt = Math.max(Date.now(), ...rows.map((row) => (row.receivedAt || 0) + 1));
     await result(store.put({ key: `${userId}:${channel}:${snapshot.installationId || channel}`, userId, channel, snapshot, receivedAt }));
   });
+  const confirmed = new Set([...snapshot.messages.map(message => message.id), ...snapshot.groupMessages.map(message => message.id), ...(snapshot.deletedMessageIds ?? [])]);
+  await transaction("operations", "readwrite", async store => {
+    const rows = await result(store.index("userId").getAll(userId)) as QueuedMutation[];
+    for (const row of rows) {
+      if (row.operation.type === "outbox.send" && confirmed.has(row.operationId)) await result(store.delete(row.operationId));
+    }
+  });
   changed();
 }
 export async function channelSnapshot(userId: string, channel: ChannelId): Promise<CachedSnapshot | undefined> {
@@ -125,14 +143,14 @@ export function applyCloudChanges(snapshot: CachedSnapshot, batch: {
   return { snapshot: { ...snapshot, user: batch.user || snapshot.user, hiddenPeerIds: [...hiddenPeers], groups: [...groups.values()], groupMessages: [...groupMessages.values()], messages: [...messages.values()], cursor: batch.cursor, installationId: batch.installationId,
     syncedAt: new Date().toISOString() }, deletedIds };
 }
-export async function queueMutation(userId: string, channel: ChannelId, operation: Mutation, senderName: string) {
-  const body = serializeMutation(operation);
-  if (new TextEncoder().encode(body).byteLength > 16384) throw new Error("Сообщение вместе со служебными полями превышает 16 КиБ");
+export async function queueMutation(userId: string, channel: ChannelId, operation: QueuedMutation["operation"], senderName: string) {
+  const body = encode(operation);
+  if (operation.type !== "outbox.send" && new TextEncoder().encode(body).byteLength > 16384) throw new Error("Сообщение вместе со служебными полями превышает 16 КиБ");
   await transaction("operations", "readwrite", async (store) => {
     const existing = await result(store.get(operation.operationId)) as QueuedMutation | undefined;
-    if (existing) { if (serializeMutation(existing.operation) !== body) throw new Error("Идентификатор отправки уже использован"); return; }
+    if (existing) { if (existing.userId !== userId || encode(existing.operation) !== body) throw new Error("Идентификатор отправки уже использован"); return; }
     await result(store.put({ operationId: operation.operationId, userId, channel, operation, senderName,
-      state: "queued", attempts: 0, nextAttemptAt: 0 } satisfies QueuedMutation));
+      state: "queued", attempts: 0, nextAttemptAt: 0, queuedAt: Date.now() } satisfies QueuedMutation));
   });
   changed();
 }
@@ -168,9 +186,19 @@ export async function readCachedSnapshot(userId: string, channel: ChannelId): Pr
   const hidden = new Set(deletions.map((item) => item.messageId));
   for (const item of operations.sort((a, b) => a.operation.occurredAt.localeCompare(b.operation.occurredAt) || a.operationId.localeCompare(b.operationId))) {
     const operation = item.operation;
-    if (operation.type === "message.create" && (!messages.has(operation.message.id) || item.state !== "accepted")) messages.set(operation.message.id,
-      { ...operation.message, senderName: item.senderName, reactions: [], status: "sent",
-        ...(item.state !== "accepted" ? { localState: item.state === "failed" ? "failed" as const : "queued" as const } : {}) });
+    const local = item.state === "accepted" ? {} : {
+      localState: item.state === "failed" ? "failed" as const : "queued" as const,
+      queuedAt: item.queuedAt ?? Date.parse(operation.occurredAt),
+    };
+    if (operation.type === "message.create" && !messages.has(operation.message.id)) {
+      messages.set(operation.message.id, { ...operation.message, senderName: item.senderName, reactions: [], status: "sent", ...local });
+    }
+    if (operation.type === "outbox.send") {
+      const message = { ...(item.confirmedMessage ?? operation.message), ...local };
+      if ("groupId" in message) {
+        if (!groupMessages.has(message.id)) groupMessages.set(message.id, message);
+      } else if (!messages.has(message.id)) messages.set(message.id, message);
+    }
     if (operation.type === "message.edit" && item.state !== "accepted") {
       const old = messages.get(operation.message.id);
       if (old) messages.set(old.id, { ...old, text: operation.message.text, editedAt: operation.occurredAt,
@@ -188,40 +216,90 @@ export async function readCachedSnapshot(userId: string, channel: ChannelId): Pr
   for (const collection of [messages, groupMessages]) for (const [id, message] of collection) if (message.replyToId && hidden.has(message.replyToId))
     collection.set(id, { ...message, reply: { id: message.replyToId, available: false } } as never);
   return { user: preferred?.user, contacts: preferred ? preferred.contacts : [...contacts.values()], groups: preferred ? preferred.groups : [...groups.values()], messages: [...messages.values()].filter((item) => !hidden.has(item.id))
-    .sort((a, b) => a.sentAt.localeCompare(b.sentAt) || a.id.localeCompare(b.id)), groupMessages: [...groupMessages.values()].filter((item) => !hidden.has(item.id) && (!preferred || preferred.groups.some((group) => group.id === item.groupId))),
+    .sort((a, b) => a.sentAt.localeCompare(b.sentAt) || a.id.localeCompare(b.id)), groupMessages: [...groupMessages.values()].filter((item) => !hidden.has(item.id) && (!preferred || preferred.groups.some((group) => group.id === item.groupId)))
+    .sort((a, b) => a.sentAt.localeCompare(b.sentAt) || a.id.localeCompare(b.id)),
     hiddenPeerIds: preferred?.hiddenPeerIds || [], readStates: preferred?.readStates || [], syncedAt: preferred?.syncedAt || new Date().toISOString(),
     cursor: preferred?.cursor, installationId: preferred?.installationId };
 }
 const flushing = new Set<string>();
 export async function flushMutations(userId: string,
-  send: (operation: Mutation, channel: ChannelId) => Promise<{ status?: string }>) {
+  send: (operation: Mutation, channel: ChannelId) => Promise<{ status?: string }>,
+  sendMessage?: (operation: QueuedMessage, channel: ChannelId) => Promise<PublicMessage | PublicGroupMessage>) {
+  const flush = () => flushAccount(userId, send, sendMessage);
+  return navigator.locks
+    ? navigator.locks.request("tiny-messenger:outbox:" + userId, { ifAvailable: true }, lock => lock ? flush() : false)
+    : flush();
+}
+
+async function flushAccount(userId: string, send: (operation: Mutation, channel: ChannelId) => Promise<{ status?: string }>,
+  sendMessage?: (operation: QueuedMessage, channel: ChannelId) => Promise<PublicMessage | PublicGroupMessage>) {
   if (flushing.has(userId)) return false;
   flushing.add(userId);
   try {
     const operations = (await queuedMutations(userId)).filter((item) => ["queued", "waiting"].includes(item.state) && item.nextAttemptAt <= Date.now())
       .sort((a, b) => a.operation.occurredAt.localeCompare(b.operation.occurredAt) || a.operationId.localeCompare(b.operationId));
+    let accepted = false;
     for (const item of operations) {
+      const operation = item.operation;
+      if (operation.type === "outbox.send" && !sendMessage) continue;
+      const attempts = item.attempts + 1;
+      const exhausted = isSend(operation) && attempts >= MAX_SEND_ATTEMPTS;
+      if (isSend(operation)) {
+        const reserved = await transaction("operations", "readwrite", async store => {
+          const current = await result(store.get(item.operationId)) as QueuedMutation | undefined;
+          if (!current || (current.state !== "queued" && current.state !== "waiting") || current.attempts !== item.attempts) return false;
+          if (current.attempts >= MAX_SEND_ATTEMPTS) {
+            await result(store.put({ ...current, state: "failed" }));
+            return false;
+          }
+          // A reload during a request must not reset its attempt or replay it immediately.
+          await result(store.put({ ...current, attempts, nextAttemptAt: Date.now() + 10_000 }));
+          return true;
+        });
+        if (!reserved) { changed(); continue; }
+      }
       let update: Partial<QueuedMutation>;
-      try { const receipt = await send(item.operation, item.channel);
+      try {
+        const confirmedMessage = operation.type === "outbox.send" ? await sendMessage!(operation, item.channel) : undefined;
+        const receipt = operation.type === "outbox.send" ? { status: "applied" } : await send(operation, item.channel);
         if (!["pending", "rejected", "applied", "superseded"].includes(receipt.status || "")) throw Error("Сервер не подтвердил операцию");
-        update = { state: receipt.status === "pending" ? "waiting" : receipt.status === "rejected" ? "failed" : "accepted", nextAttemptAt: Date.now() + 5000, error: undefined };
+        update = { state: receipt.status === "pending" ? (exhausted ? "failed" : "waiting") : receipt.status === "rejected" ? "failed" : "accepted",
+          nextAttemptAt: Date.now() + 5000, attempts: isSend(operation) ? attempts : item.attempts, error: undefined, confirmedMessage };
+        accepted ||= update.state === "accepted";
       } catch (error) {
         const failure = error as Error & { status?: number; retryAfterSeconds?: number };
         const permanent = failure.status && failure.status >= 400 && failure.status < 500 && ![408, 429].includes(failure.status);
-        update = { state: permanent ? "failed" : "queued", error: failure.message, attempts: item.attempts + 1,
+        update = { state: permanent || exhausted ? "failed" : "queued", error: failure.message, attempts,
           nextAttemptAt: Date.now() + Math.max(1000, (failure.retryAfterSeconds || 0) * 1000, Math.min(30000, 1000 * 2 ** item.attempts)) };
       }
       await transaction("operations", "readwrite", async (store) => {
         const current = await result(store.get(item.operationId)) as QueuedMutation;
-        if (current.state !== "accepted") await result(store.put({ ...current, ...update }));
+        if (current && current.state !== "accepted") await result(store.put({ ...current, ...update }));
       }); changed();
     }
-    return operations.length > 0;
+    return accepted;
   } finally { flushing.delete(userId); }
 }
 export async function retryQueuedMutations(userId: string) {
   await transaction("operations", "readwrite", async (store) => {
     const rows = await result(store.index("userId").getAll(userId)) as QueuedMutation[];
-    for (const row of rows) if (row.state !== "accepted") await result(store.put({ ...row, state: "queued", nextAttemptAt: 0 }));
+    for (const row of rows) {
+      if (row.state === "failed") await result(store.put(resetAttempt(row)));
+      else if (row.state === "queued" || row.state === "waiting") await result(store.put({ ...row, nextAttemptAt: 0 }));
+    }
   }); changed();
+}
+
+function resetAttempt(row: QueuedMutation): QueuedMutation {
+  return { ...row, state: "queued", nextAttemptAt: 0, attempts: 0, queuedAt: Date.now(), error: undefined };
+}
+
+export async function resolveFailedSend(userId: string, id: string, action: "retry" | "cancel") {
+  await transaction("operations", "readwrite", async store => {
+    const row = await result(store.get(id)) as QueuedMutation | undefined;
+    if (!row || row.userId !== userId || row.state !== "failed" || !isSend(row.operation)) return;
+    if (action === "retry") await result(store.put(resetAttempt(row)));
+    else await result(store.delete(id));
+  });
+  changed();
 }
