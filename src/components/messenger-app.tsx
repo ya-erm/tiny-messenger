@@ -818,6 +818,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   const [showConversationActions, setShowConversationActions] = useState(false);
   const [sidebarActionsChat, setSidebarActionsChat] = useState<ChatRef | null>(null);
   const [pushState, setPushState] = useState<PushState>("checking");
+  const [pushTestFeedback, setPushTestFeedback] = useState("");
   const [pushPublicKey, setPushPublicKey] = useState("");
   const [pushBusy, setPushBusy] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -1629,6 +1630,34 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     }
   }
 
+  async function sendTestPush() {
+    setPushBusy(true);
+    setPushTestFeedback("");
+    try {
+      if (!("Notification" in window) || Notification.permission !== "granted") {
+        await refreshPushState();
+        return;
+      }
+      const registration = await navigator.serviceWorker.getRegistration();
+      const subscription = await registration?.pushManager.getSubscription();
+      if (!subscription) {
+        setPushState("disabled");
+        setPushTestFeedback("Включите уведомления на этом устройстве.");
+        return;
+      }
+      await request<{ accepted: true }>("/api/push/test", {
+        method: "POST",
+        body: JSON.stringify({ endpoint: subscription.endpoint }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      setPushTestFeedback("Push-сервис принял тест. Проверьте уведомления на этом устройстве.");
+    } catch (error) {
+      setPushTestFeedback(error instanceof ApiClientError ? error.message : "Не удалось связаться с сервером для проверки уведомлений.");
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
   async function disablePushNotifications(silent = false) {
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
     setPushBusy(true);
@@ -1643,6 +1672,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
         await subscription.unsubscribe();
       }
       setPushState("disabled");
+      setPushTestFeedback("");
       if (!silent) {
         if (user) postponePushSuggestion(user.id, Number.MAX_SAFE_INTEGER);
         setNotice("Уведомления отключены");
@@ -2563,6 +2593,8 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
         pushBusy={pushBusy}
         onEnablePush={enablePushNotifications}
         onCheckPush={checkPushPermission}
+        onTestPush={sendTestPush}
+        pushTestFeedback={pushTestFeedback}
         onDisablePush={() => disablePushNotifications()}
         appInstalled={appInstalled}
         canInstall={Boolean(installPrompt)}
@@ -3328,6 +3360,8 @@ function SettingsDialog({
   pushBusy,
   onEnablePush,
   onCheckPush,
+  onTestPush,
+  pushTestFeedback,
   onDisablePush,
   appInstalled,
   canInstall,
@@ -3350,6 +3384,8 @@ function SettingsDialog({
   pushBusy: boolean;
   onEnablePush: () => Promise<void>;
   onCheckPush: () => Promise<void>;
+  onTestPush: () => Promise<void>;
+  pushTestFeedback: string;
   onDisablePush: () => Promise<void>;
   appInstalled: boolean;
   canInstall: boolean;
@@ -3552,8 +3588,12 @@ function SettingsDialog({
               <p>{pushCopy[pushState]}</p>
               <div className="notification-inline-actions">
                 {pushState !== "denied" ? <button type="button" className="notification-help-link" onClick={() => setView("notifications")}>Как настроить?</button> : null}
-                <button type="button" className="notification-help-link" aria-label="Проверить уведомления" disabled={pushBusy || pushState === "checking"} onClick={() => { void onCheckPush(); }}>{pushBusy || pushState === "checking" ? "Проверяем…" : "Проверить"}</button>
+                <button type="button" className="notification-help-link" disabled={pushBusy || pushState === "checking"}
+                  onClick={() => { void (pushState === "enabled" ? onTestPush() : onCheckPush()); }}>
+                  {pushBusy || pushState === "checking" ? "Проверяем…" : pushState === "enabled" ? "Отправить тестовое уведомление" : "Проверить разрешение"}
+                </button>
               </div>
+              <p role="status">{pushTestFeedback}</p>
             </div>
             {pushState === "denied" ? (
               <button type="button" className="primary-button capability-button" onClick={() => setView("notifications")}>Как разрешить</button>
