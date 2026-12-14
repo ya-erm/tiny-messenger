@@ -128,9 +128,13 @@ export interface PublicContact {
   updatedAt: string;
 }
 
-export interface PublicMessage extends MessageRecord {
-  status: MessageStatus;
+export interface LocalMessageState {
   localState?: "queued" | "failed";
+  queuedAt?: number;
+}
+
+export interface PublicMessage extends MessageRecord, LocalMessageState {
+  status: MessageStatus;
 }
 
 export interface PublicGroup {
@@ -144,6 +148,6 @@ export interface PublicGroup {
   updatedAt: string;
 }
 
-export interface PublicGroupMessage extends GroupMessageRecord {
+export interface PublicGroupMessage extends GroupMessageRecord, LocalMessageState {
   status: MessageStatus;
 }

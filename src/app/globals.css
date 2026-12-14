@@ -967,6 +967,13 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .api-channel-queue { font-size: .85rem; }
 .api-channel-queue button { margin-top: 8px; }
 .message-local-state { font-size: 10px; white-space: nowrap; }
+.message-send-wait, .message-send-error { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; }
+.message-send-spinner { width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: message-send-spin .8s linear infinite; }
+.message-send-error { border: 0; border-radius: 50%; padding: 0; background: #b42330; color: #fff; font-size: 14px; font-weight: 800; line-height: 1; cursor: pointer; }
+.message-send-error:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.message-pending-file { margin-block: 4px; font-size: 12px; overflow-wrap: anywhere; }
+@keyframes message-send-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .message-send-spinner { animation: none; } }
 
 .yandex-login-section { margin-top: 12px; }
 .welcome-card .primary-button.wide, .welcome-card .yandex-login-button { min-height: 44px; }

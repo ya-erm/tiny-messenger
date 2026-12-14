@@ -23,7 +23,7 @@ import { NotificationHelp } from "@/components/notification-help";
 import { Emoji, EmojiText } from "@/components/emoji";
 import { MessageText } from "@/components/message-text";
 import { AttachmentCard, AttachmentDrafts, useAttachmentDraft, type AttachmentRequest } from "@/components/attachments";
-import type { AttachmentLimits } from "@/lib/attachment-types";
+import { attachmentPreview, type AttachmentInfo, type AttachmentLimits } from "@/lib/attachment-types";
 import { ComposerTools } from "@/components/composer-tools";
 import { clipboardFiles } from "@/lib/clipboard-files";
 import { LIMITS } from "@/lib/constants";
@@ -37,8 +37,8 @@ import { startChannelTelemetry } from "@/lib/channel-telemetry";
 import {clearImageCache,enableImageCache} from "@/lib/image-cache";
 import { YandexAccount } from "@/components/yandex-auth";
 import { ApiChannelSelector } from "@/components/api-channel-selector";
-import { STATIC_CLIENT, CHANNEL_EVENT, CHANNEL_KEY, fetchChannel, selectedChannel, selectedMode, type ChannelId } from "@/lib/client-transport";
-import { applyCloudChanges, cachePeerProfile, cachedPeerProfile, cacheProfile, cachedProfile, forgetCachedProfile, channelSnapshot, flushMutations, hideCachedMessages, queueMutation, readCachedSnapshot, saveSnapshot, storedMutation, STORAGE_EVENT, type CachedSnapshot } from "@/lib/client-storage";
+import { API_CHANNELS, STATIC_CLIENT, CHANNEL_EVENT, CHANNEL_KEY, fetchChannel, selectedChannel, selectedMode, type ChannelId } from "@/lib/client-transport";
+import { applyCloudChanges, cachePeerProfile, cachedPeerProfile, cacheProfile, cachedProfile, forgetCachedProfile, channelSnapshot, flushMutations, hideCachedMessages, queueMutation, readCachedSnapshot, resolveFailedSend, saveSnapshot, STORAGE_EVENT, type CachedSnapshot } from "@/lib/client-storage";
 import type { Mutation } from "@/lib/mutations/protocol";
 
 function mutationBase(actorId: string) {
@@ -188,7 +188,7 @@ type Peer = { id: string; name: string; nickname?: string; avatarUrl?: string; a
 type ChatRef = { kind: "peer" | "group"; id: string };
 type ChatEntry = { ref: ChatRef; name: string; avatarUrl?: string; avatarBackground?: string; peer?: Peer; group?: PublicGroup };
 type ChatMessage = PublicMessage | PublicGroupMessage;
-type SendInput = { text: string; kind: "text" | "choice"; left: string; right: string; attachmentIds: string[]; clientRequestId: string; clientSentAt: string; replyToId?: string };
+type SendInput = { text: string; kind: "text" | "choice"; left: string; right: string; attachments: AttachmentInfo[]; clientRequestId: string; clientSentAt: string; reply?: MessageReply };
 type ReadState = { chatId: string; lastDeliveredAt?: string; lastReadAt?: string };
 type NotificationOpen = { messageId: string; accountId?: string; chat?: ChatRef; nonce: number };
 
@@ -249,7 +249,7 @@ function isMessageRateLimitError(error: unknown): error is ApiClientError {
     && error.code === "message_rate_limited";
 }
 
-async function fetchApi<T>(path: string, init: RequestInit = {}, token = "", channel: ChannelId = selectedChannel()) {
+async function fetchApi<T>(path: string, init: RequestInit = {}, token = "", channel: ChannelId = selectedChannel(), pinChannel = false) {
   const response = await fetchChannel(path, {
     signal: init.signal || AbortSignal.timeout(25_000),
     ...init,
@@ -259,7 +259,7 @@ async function fetchApi<T>(path: string, init: RequestInit = {}, token = "", cha
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...init.headers,
     },
-  }, ["auto","default"].includes(selectedMode()) ? undefined : channel);
+  }, !pinChannel && ["auto","default"].includes(selectedMode()) ? undefined : channel);
   let payload: ApiEnvelope<T>;
   try { payload = await response.json(); }
   catch { throw new ApiClientError("Сервер вернул неожиданный ответ", response.status, "invalid_response"); }
@@ -466,6 +466,20 @@ function useReactionProfiles(userId: string, channel: ChannelId, missingIds: str
   }, [channel, missingIds, request, scope, userId]);
 
   return profiles?.scope === scope ? profiles.users : undefined;
+}
+
+function MessageSendStatus({ state, queuedAt, onRetry }: { state: "queued" | "failed"; queuedAt: number; onRetry: () => void }) {
+  const [visibleAttempt, setVisibleAttempt] = useState<number>();
+  useEffect(() => {
+    if (state !== "queued") return;
+    const timer = window.setTimeout(() => setVisibleAttempt(queuedAt), Math.max(0, queuedAt + 2000 - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [state, queuedAt]);
+  if (state === "failed") return <button type="button" className="message-send-error" onClick={onRetry}
+    aria-label="Не отправлено. Повторить отправку" title="Повторить отправку">!</button>;
+  return <span className="message-send-wait">
+    {visibleAttempt === queuedAt && <span className="message-send-spinner" role="status" aria-label="Отправляется" />}
+  </span>;
 }
 
 function StatusTicks({ status }: { status: MessageStatus }) {
@@ -1053,11 +1067,29 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     setGroupMessages(data.groupMessages); setHiddenPeerIds(data.hiddenPeerIds); setReadStates(data.readStates);
   }, [user, token, channel]);
   const flushOutbox = useCallback(async () => {
-    if (!user || !token || phase === "cached" || !navigator.onLine) return;
-    const processed = await flushMutations(user.id, (operation, target) => fetchApi<{ status?: string }>("/api/mutations", {
-      method: "POST", body: JSON.stringify(operation),
-    }, token));
-    if (processed) await refreshState();
+    if (!user || !token) return;
+    const send = <T,>(path: string, body: unknown, target: ChannelId, pinned: boolean) => {
+      if (activeTokenRef.current !== token || !navigator.onLine) throw Error("Нет соединения");
+      return fetchApi<T>(path, { method: "POST", body: JSON.stringify(body), signal: AbortSignal.timeout(8000) }, token, target, pinned);
+    };
+    const accepted = await flushMutations(user.id,
+      (operation, target) => send<{ status?: string }>("/api/mutations", operation, target, false),
+      async ({ message }, target) => {
+        const direct = isDirectMessage(message);
+        const body = {
+          ...(direct ? { toUserId: message.toUserId, kind: message.kind, options: message.options } : { groupId: message.groupId }),
+          text: message.text,
+          attachmentIds: message.attachments?.map(file => file.id),
+          clientRequestId: message.id,
+          clientSentAt: message.sentAt,
+          replyToId: message.replyToId,
+        };
+        // Uploaded files and replay receipts belong to the original installation.
+        const result = await send<{ message: ChatMessage }>(direct ? "/api/messages" : "/api/group-messages", body, target, true);
+        if (result.message?.id !== message.id) throw Error("Сервер не подтвердил отправку");
+        return result.message;
+      });
+    if (accepted && phase === "ready") await refreshState();
   }, [user, token, refreshState, phase]);
   useEffect(() => {
     if (phase !== "ready" && phase !== "cached") return;
@@ -1065,7 +1097,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     const flush = () => { void flushOutbox().catch(() => {}); };
     const changed = () => { restore(); flush(); };
     restore(); flush();
-    const interval = window.setInterval(flush, 5000);
+    const interval = window.setInterval(flush, 3000);
     window.addEventListener(STORAGE_EVENT, changed); window.addEventListener("online", flush);
     return () => { window.clearInterval(interval); window.removeEventListener(STORAGE_EVENT, changed); window.removeEventListener("online", flush); };
   }, [phase, restoreLocalState, flushOutbox]);
@@ -1689,50 +1721,41 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   }
 
   async function sendMessage(input: SendInput) {
-    if (!selectedChat) return;
+    if (!selectedChat || !user) return;
     setBusy(true);
     try {
-      if (selectedChat.kind === "peer" && input.kind === "text" && !input.attachmentIds?.length && !input.replyToId && user) {
-        const existing = await storedMutation(input.clientRequestId);
+      const id = input.clientRequestId;
+      if (selectedChat.kind === "peer" && input.kind === "text" && !input.attachments.length && !input.reply) {
         const base = mutationBase(user.id);
-        const operation: Mutation = existing?.operation || { ...base, operationId: input.clientRequestId, type: "message.create",
-          message: { id: input.clientRequestId, fromUserId: user.id, toUserId: selectedChat.id, kind: "text", text: input.text, sentAt: base.occurredAt } };
-        await enqueueOperation(operation);
-        setPendingSentMessage({ chat: chatKey(selectedChat), id: input.clientRequestId });
-        return;
-      }
-      let sent: { message: { id: string } };
-      if (selectedChat.kind === "group") {
-        sent = await request<{ message: { id: string } }>("/api/group-messages", {
-          method: "POST",
-          body: JSON.stringify({ groupId: selectedChat.id, text: input.text, attachmentIds: input.attachmentIds, clientRequestId: input.clientRequestId, clientSentAt: input.clientSentAt, replyToId: input.replyToId }),
-        });
+        await enqueueOperation({ ...base, occurredAt: input.clientSentAt, operationId: id, type: "message.create",
+          message: { id, fromUserId: user.id, toUserId: selectedChat.id, kind: "text", text: input.text, sentAt: input.clientSentAt } });
       } else {
-        sent = await request<{ message: { id: string } }>("/api/messages", {
-          method: "POST",
-          body: JSON.stringify({
-            toUserId: selectedChat.id,
-            text: input.text,
-            kind: input.kind,
-            attachmentIds: input.attachmentIds,
-            clientRequestId: input.clientRequestId,
-            clientSentAt: input.clientSentAt,
-            replyToId: input.replyToId,
-            ...(input.kind === "choice" ? { options: [
-              { id: "1", label: input.left },
-              { id: "2", label: input.right },
-            ] } : {}),
-          }),
-        });
+        const common = {
+          id, fromUserId: user.id, senderName: user.name, text: input.text, sentAt: input.clientSentAt, status: "sent" as const,
+          reactions: [], attachments: input.attachments, replyToId: input.reply?.id, reply: input.reply,
+        };
+        const message: ChatMessage = selectedChat.kind === "group" ? { ...common, groupId: selectedChat.id } : {
+          ...common, toUserId: selectedChat.id, kind: input.kind,
+          options: input.kind === "choice" ? [{ id: "1", label: input.left }, { id: "2", label: input.right }] : undefined,
+        };
+        const target = channel === "default" && API_CHANNELS.some(item => item.id === installationId) ? installationId : channel;
+        await queueMutation(user.id, target, { type: "outbox.send", operationId: id, occurredAt: input.clientSentAt, message }, user.name);
+        await restoreLocalState();
+        void flushOutbox().catch(() => {});
       }
-      setPendingSentMessage({ chat: chatKey(selectedChat), id: sent.message.id });
-      await refreshState();
+      setPendingSentMessage({ chat: chatKey(selectedChat), id });
     } catch (error) {
-      if (!isMessageRateLimitError(error)) setNotice((error as Error).message);
+      setNotice((error as Error).message);
       throw error;
     } finally {
       setBusy(false);
     }
+  }
+
+  function handleFailedSend(id: string, action: "retry" | "cancel") {
+    if (!user) return;
+    setMessageMenu(null);
+    void resolveFailedSend(user.id, id, action).then(restoreLocalState).catch(error => setNotice(error.message));
   }
 
   useLayoutEffect(() => {
@@ -1741,7 +1764,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
       setPendingSentMessage(null);
       return;
     }
-    // Wait until the server-confirmed message has rendered. Scroll only this
+    // Wait until the local message has rendered. Scroll only this
     // stream so sending inside an iframe cannot move the parent page.
     if (!conversation.some((message) => message.id === pendingSentMessage.id)) return;
     scrollToLatest();
@@ -2262,14 +2285,20 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                   ? previous.toUserId : previous?.fromUserId;
                 const showSender = !outgoing && (startsDay || previousSenderId !== message.fromUserId);
                 const selected = selectedMessageIds?.includes(message.id) ?? false;
-                const selectionMode = selectedMessageIds !== null;
+                const localSend = message.queuedAt !== undefined ? message.localState : undefined;
+                const selectionMode = selectedMessageIds !== null && !localSend;
                 const toggleSelection = () => toggleMessageSelection(message.id);
                 const direct = isDirectMessage(message) ? message : null;
                 if (isAnswer) return direct && selectedPeer ? <AnswerBubble key={`${message.id}:answer`} message={direct} currentUserId={user.id} currentUserName={user.name} peerName={selectedPeer.name} selectionMode={selectionMode} selected={selected} onToggle={toggleSelection} /> : null;
                 const plainText = !direct || direct.kind === "text";
                 const reactionsByEmoji = reactionGroups.get(message.id);
-                const imageMetaId = message.attachments?.find((file) => file.preview === "image")?.id;
-                const messageMeta = <span className="inline-message-meta">{message.editedAt ? <span className="edited-mark" role="img" aria-label="Изменено" data-tooltip="Изменено"><Glyph name="edit" /></span> : null}<time>{formatTime(message.sentAt)}</time>{outgoing && (isDirectMessage(message) && message.localState ? <span className="message-local-state">{message.localState === "failed" ? "Не отправлено" : "В очереди"}</span> : <StatusTicks status={message.status} />)}</span>;
+                const imageMetaId = localSend ? undefined : message.attachments?.find((file) => file.preview === "image")?.id;
+                const status = outgoing && (localSend
+                  ? <MessageSendStatus state={localSend} queuedAt={message.queuedAt!} onRetry={() => handleFailedSend(message.id, "retry")} />
+                  : message.localState ? <span className="message-local-state">{message.localState === "failed" ? "Не отправлено" : "В очереди"}</span>
+                  : <StatusTicks status={message.status} />);
+                const metadata = <>{message.editedAt ? <span className="edited-mark" role="img" aria-label="Изменено" data-tooltip="Изменено"><Glyph name="edit" /></span> : null}<time>{formatTime(message.sentAt)}</time>{status}</>;
+                const messageMeta = <span className="inline-message-meta">{metadata}</span>;
                 return <article key={message.id}
                     data-message-id={message.id}
                     data-message-date={message.sentAt}
@@ -2277,12 +2306,12 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                     role={selectionMode ? "button" : undefined}
                     tabIndex={selectionMode ? 0 : undefined}
                     onClick={selectionMode ? toggleSelection : undefined}
-                    onContextMenu={selectionMode ? undefined : (event) => {
+                    onContextMenu={selectedMessageIds !== null || localSend === "queued" ? undefined : (event) => {
                       if ((event.target as HTMLElement).closest("a")) return;
                       event.preventDefault();
                       openMessageMenu(message.id, event.currentTarget.querySelector(".message-bubble") as HTMLElement);
                     }}
-                    onPointerDown={selectionMode ? undefined : (event) => {
+                    onPointerDown={selectedMessageIds !== null || localSend === "queued" ? undefined : (event) => {
                       if (event.pointerType === "mouse" || (event.target as HTMLElement).closest("button, a")) return;
                       const bubble = event.currentTarget.querySelector(".message-bubble") as HTMLElement;
                       cancelLongPress();
@@ -2308,15 +2337,15 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                     } : undefined}
                   >
                     <div className="message-bubble">
-                      {!selectionMode ? <button
+                      {selectedMessageIds === null && localSend !== "queued" ? <button
                         type="button"
                         className="message-reaction-trigger"
-                        aria-label="Реакции и действия"
-                        data-tooltip="Реакции и действия"
+                        aria-label={localSend ? "Действия с отправкой" : "Реакции и действия"}
+                        data-tooltip={localSend ? "Действия с отправкой" : "Реакции и действия"}
                         aria-haspopup="menu"
                         aria-expanded={messageMenu?.id === message.id}
                         onClick={(event) => openMessageMenu(message.id, event.currentTarget.closest(".message-bubble") as HTMLElement, event.currentTarget)}
-                      ><Glyph name="smile" /></button> : null}
+                      ><Glyph name={localSend ? "more" : "smile"} /></button> : null}
                       {selectionMode ? <span className="message-selection-mark"><Glyph name="select" /></span> : null}
                       {showSender && <span className="message-sender">{message.senderName}</span>}
                       {message.replyToId ? <button type="button" className="message-reply" disabled={selectionMode || !message.reply?.available}
@@ -2324,10 +2353,10 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                         onClick={() => setPendingNotification({ messageId: message.replyToId!, accountId: user.id, chat: selectedEntry.ref, nonce: ++notificationNonce.current })}>
                         {message.reply?.available ? <><strong>{message.reply.senderName}</strong><span><EmojiText text={message.reply.text || "Вложение"} /></span></> : <span>Сообщение удалено или недоступно</span>}
                       </button> : null}
-                      {message.attachments?.map((file) => <AttachmentCard userId={user.id} key={file.id} file={file} request={request} disabled={selectionMode} meta={file.id === imageMetaId ? messageMeta : undefined} />)}
+                      {localSend ? message.attachments?.map(file => <div className="message-pending-file" key={file.id}>{file.originalName}</div>) : message.attachments?.map((file) => <AttachmentCard userId={user.id} key={file.id} file={file} request={request} disabled={selectionMode} meta={file.id === imageMetaId ? messageMeta : undefined} />)}
                       {message.text || !imageMetaId ? <p><MessageText text={message.text} disabled={selectionMode} />{plainText && !imageMetaId ? messageMeta : null}</p> : null}
                       {direct ? <QuestionOptions message={direct} outgoing={outgoing} selectionMode={selectionMode} onAnswer={answer} /> : null}
-                      {!plainText && !imageMetaId ? <footer>{message.editedAt ? <span className="edited-mark" role="img" aria-label="Изменено" data-tooltip="Изменено"><Glyph name="edit" /></span> : null}<time>{formatTime(message.sentAt)}</time>{outgoing && (isDirectMessage(message) && message.localState ? <span className="message-local-state">{message.localState === "failed" ? "Не отправлено" : "В очереди"}</span> : <StatusTicks status={message.status} />)}</footer> : null}
+                      {!plainText && !imageMetaId ? <footer>{metadata}</footer> : null}
                       {reactionsByEmoji ? <div className="message-reactions" aria-label="Реакции на сообщение">
                         {[...reactionsByEmoji].map(([emoji, authors]) => {
                           const label = reactionLabel(emoji);
@@ -2357,6 +2386,13 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
             </div>
             {messageMenu && menuMessage ? (() => {
               const target = menuMessage;
+              if (target.localState && target.queuedAt !== undefined) return target.localState === "failed" ? (
+                <div ref={messageMenuRef} className="conversation-actions-popover message-menu" style={messageMenu.style}
+                  role="menu" aria-label="Действия с отправкой" onPointerDown={(event) => event.stopPropagation()}>
+                  <button type="button" role="menuitem" onClick={() => handleFailedSend(target.id, "retry")}><Glyph name="refresh" />Повторить отправку</button>
+                  <button type="button" role="menuitem" className="danger" onClick={() => handleFailedSend(target.id, "cancel")}><Glyph name="trash" />Отменить отправку</button>
+                </div>
+              ) : null;
               const editable = target.fromUserId === user.id && (!isDirectMessage(target) || target.kind === "text");
               return <div
                 ref={messageMenuRef}
@@ -2755,6 +2791,7 @@ function Composer({ chat, request, busy, sendCooldownSeconds, allowChoice, onSen
   useEffect(() => { if (reply?.id) input.current?.focus({ preventScroll: true }); }, [reply?.id]);
   const selection = useRef({ start: 0, end: 0 });
   const [limits, setLimits] = useState<AttachmentLimits | null>(null);
+  const submitting = useRef(false);
   const sendAttempt = useRef<{ fingerprint: string; id: string; sentAt: string } | null>(null);
   const currentChat = useRef(chatKey(chat));
   currentChat.current = chatKey(chat);
@@ -2813,21 +2850,26 @@ function Composer({ chat, request, busy, sendCooldownSeconds, allowChoice, onSen
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || cooling || (editing ? !text.trim() : draft.blocked || (!text.trim() && !draft.ids.length))) return;
+    if (submitting.current || busy || cooling || (editing ? !text.trim() : draft.blocked || (!text.trim() && !draft.ids.length))) return;
     if (editing) {
       if (unchanged) { onCancelEdit(); return; }
       try { await onEdit(text); } catch { /* The parent displays the API error. */ }
       return;
     }
+    submitting.current = true;
     try {
       const fingerprint = JSON.stringify({ chat, text, kind, left, right, files: draft.ids, replyToId: reply?.id });
       if (sendAttempt.current?.fingerprint !== fingerprint) sendAttempt.current = { fingerprint, id: crypto.randomUUID(), sentAt: new Date().toISOString() };
       const scope = chatKey(chat);
       const replyingTo = reply?.id;
-      await onSend({ text, kind, left, right, attachmentIds: draft.ids, clientRequestId: sendAttempt.current.id, clientSentAt: sendAttempt.current.sentAt, replyToId: replyingTo });
+      const attachments = draft.files.flatMap(({ id, file, state }) => state === "ready" && id ? [{
+        id, originalName: file.name, size: file.size, contentType: file.type, preview: attachmentPreview(file.type),
+      }] : []);
+      await onSend({ text, kind, left, right, attachments, clientRequestId: sendAttempt.current.id, clientSentAt: sendAttempt.current.sentAt, reply: reply ?? undefined });
       if (currentChat.current === scope && replyRef.current?.id === replyingTo) onCancelReply();
       if (currentChat.current === scope) { setText(""); setKind("text"); selection.current = { start: 0, end: 0 }; draft.clearSent(); sendAttempt.current = null; }
-    } catch { /* The parent displays the API error. */ }
+    } catch { /* The parent displays the local storage error. */ }
+    finally { submitting.current = false; }
   }
   return <form className="composer" onSubmit={submit}>
     {!editing && reply ? <div className="editing-banner reply-banner">
