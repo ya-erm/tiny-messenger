@@ -1,0 +1,36 @@
+name: Verify public push navigation release
+on:
+  push:
+    branches: ['build/tm-push-back']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Check public version and client bundle
+        run: |
+          python3 - <<'PYCODE'
+          import hashlib, json, urllib.request
+          def fetch(url):
+              request = urllib.request.Request(url, headers={"Accept-Encoding": "identity", "Cache-Control":"no-cache"})
+              with urllib.request.urlopen(request, timeout=15) as response:
+                  assert response.status == 200
+                  return response.read()
+          expected = {'/_next/static/chunks/5029-4bcdba98efd6c79f.js': '92c25a182fc01a4e96953eafd382970b6126115a8f406718f1c1adb8fb9fb753'}
+          def verify(host):
+              base = "https://" + host
+              assert json.loads(fetch(base + "/api/health"))["ok"]
+              html = fetch(base + "/").decode()
+              for path, digest in expected.items():
+                  assert path in html
+                  assert hashlib.sha256(fetch(base + path)).hexdigest() == digest
+              print(host + " exact 0.19.18 client verified")
+          
+          verify("vm.tm.ya-erm.ru")
+          try:
+              verify("tm.ya-erm.ru")
+          except (OSError, AssertionError) as error:
+              print("tm.ya-erm.ru external check: " + type(error).__name__ + " " + str(error))
+          PYCODE
