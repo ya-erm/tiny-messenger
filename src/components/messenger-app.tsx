@@ -14,6 +14,7 @@ import { reloadApplication, useAppUpdates } from "@/components/use-app-updates";
 import { useMobileViewport } from "@/components/use-mobile-viewport";
 import { useGrowingTextarea } from "@/components/use-growing-textarea";
 import { useConversationScroll } from "@/components/use-conversation-scroll";
+import { useNotificationBackSwipe } from "@/components/use-notification-back-swipe";
 import { useLocalDay } from "@/components/use-local-day";
 import { usePeerProfiles } from "@/components/use-peer-profiles";
 import { MessageDatePinning } from "@/components/floating-message-date";
@@ -759,6 +760,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     });
   }, []);
   const [selectedChat, setSelectedChat] = useState<ChatRef | null>(null);
+  const closeConversation = useCallback(() => setSelectedChat(null), []);
   const messageStreamRef = useRef<HTMLDivElement>(null);
   const [pendingNotification, setPendingNotification] = useState<NotificationOpen | null>(null);
   const [focusedNotification, setFocusedNotification] = useState<{ chat: string; id: string; nonce: number } | null>(null);
@@ -1465,6 +1467,8 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
 
   const today = useLocalDay();
   const selectedEntry = chats.find((entry) => sameChat(entry.ref, selectedChat)) || null;
+  const notificationChatOpen = selectedEntry !== null && focusedNotification?.chat === chatKey(selectedEntry.ref);
+  useNotificationBackSwipe(viewportRef, !embedded && notificationChatOpen, closeConversation);
   const selectedPeer = selectedEntry?.peer ?? null;
   const selectedGroup = selectedEntry?.group ?? null;
   const conversation = useMemo<ChatMessage[]>(() => {
@@ -2224,7 +2228,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
         <section className="conversation-panel">
           {selectedEntry ? <>
             <header className="conversation-header">
-              <button className="mobile-back" onClick={() => setSelectedChat(null)} aria-label="Назад" data-tooltip="Назад" data-tooltip-position="bottom"><Glyph name="back" /></button>
+              <button className="mobile-back" onClick={closeConversation} aria-label="Назад" data-tooltip="Назад" data-tooltip-position="bottom"><Glyph name="back" /></button>
               <Avatar name={selectedEntry.name} avatarUrl={selectedEntry.avatarUrl} avatarBackground={selectedEntry.avatarBackground} className={`contact-avatar large ${selectedGroup ? "group-avatar" : ""}`} />
               <div className="conversation-title" data-tooltip={selectedEntry.ref.id} data-tooltip-position="bottom" data-tooltip-align="left">
                 <strong>{selectedEntry.name}</strong>
