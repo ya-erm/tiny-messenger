@@ -7,6 +7,7 @@ import { operationFromChange } from "./row-store";
 import { directReplicationFetch } from "../../../scripts/replication-bus/http.mjs";
 import { publishDirect } from "../../../scripts/replication-bus/delivery.mjs";
 import { makeBusFrame, BUS_BATCH } from "../../../scripts/replication-bus/format.mjs";
+import { retainedObservations, type DeviceHistory } from "./retained-observations";
 
 type FastPeer = {
   self: string;
@@ -42,8 +43,62 @@ async function publish() {
   const count = Math.min(3, peers.length);
   const batch = Array.from({length:count}, (_, index) => peers[(offset+index)%peers.length]);
   offset = (offset+count)%peers.length;
+  for (const peer of batch) scheduleTelemetry(peer);
   const results = await Promise.allSettled(batch.map(sendToPeer));
   return { enabled: true, attempted: count, delivered: results.filter(result => result.status === "fulfilled" && result.value.delivered).length };
+}
+
+// Telemetry has its own delivery progress. The cloud outbox may already have
+// been acknowledged, and the message pump must not wait for a history replay.
+const telemetryJobs = new Map<string, { running: boolean; after: string; next: number }>();
+function scheduleTelemetry(peer: FastPeer) {
+  const job = telemetryJobs.get(peer.installationId) ?? { running: false, after: "", next: 0 };
+  if (job.running || Date.now() < job.next) return;
+  telemetryJobs.set(peer.installationId, job);
+  job.running = true;
+  void reconcileTelemetry(peer, job).catch(() => {
+    job.next = Date.now() + 15000;
+    console.warn(JSON.stringify({ event: "peer-telemetry", status: "retry" }));
+  }).finally(() => { job.running = false; });
+}
+
+async function reconcileTelemetry(peer: FastPeer, job: { after: string; next: number }) {
+  if (!peer.url || !peer.ip || !peer.outgoingSecret) return;
+  const prefix = "device-telemetry:";
+  const records = await read(db => db.replicationState.findMany({
+    where: { key: { startsWith: prefix, gt: job.after } }, orderBy: { key: "asc" }, take: 10,
+  }));
+  const progressKey = (key: string) => "peer-telemetry:" + peer.installationId + ":" + key.slice(prefix.length);
+  const progress = await read(db => db.replicationState.findMany({
+    where: { key: { in: records.map(row => progressKey(row.key)) } },
+  }));
+  const saved = new Map(progress.map(row => [row.key, row.body]));
+  let budget = 5;
+  for (const record of records) {
+    job.after = record.key;
+    const key = progressKey(record.key);
+    const previous = saved.get(key);
+    const acknowledged = new Set<string>(previous ? JSON.parse(previous) : []);
+    const events = retainedObservations(JSON.parse(record.body) as DeviceHistory, peer.installationId);
+    const pending = events.filter(item => !acknowledged.has(item.signature));
+    if (!pending.length) continue;
+    for (let index = 0; index < pending.length && budget; index += BUS_BATCH) {
+      const batch = pending.slice(index, index + BUS_BATCH);
+      const frame = makeBusFrame(peer.self, peer.installationId, "events", randomUUID(), {
+        events: batch.map(({ observation }) => ({ type: "telemetry", observation })),
+      });
+      await publishDirect({ url: peer.url, secret: peer.outgoingSecret, timeoutMs: 5000 }, [frame], directReplicationFetch(peer.ip));
+      for (const item of batch) acknowledged.add(item.signature);
+      const body = JSON.stringify(events.map(item => item.signature).filter(id => acknowledged.has(id)));
+      await write(tx => tx.replicationState.upsert({ where: { key }, create: { key, body }, update: { body } }));
+      budget--;
+    }
+    if (!budget) return;
+  }
+  if (records.length < 10) {
+    job.after = "";
+    job.next = Date.now() + 10000;
+  }
 }
 
 async function sendToPeer(peer: FastPeer) {
