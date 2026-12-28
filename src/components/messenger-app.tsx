@@ -2937,7 +2937,7 @@ function ConversationPanel({ children, chat, request, busy, sendCooldownSeconds,
     if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
     if (!canAttach) return;
-    draft.select(Array.from(event.dataTransfer.files), limits, "file");
+    draft.select(Array.from(event.dataTransfer.files), limits, "media");
   }
 
   function pasteFiles(event: ClipboardEvent<HTMLTextAreaElement>) {
