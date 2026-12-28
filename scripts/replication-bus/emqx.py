@@ -1,4 +1,4 @@
-"""Cloud -> VPS 1. No durable state here: unconfirmed frames go to YMQ."""
+"""Authenticated MQTT delivery to the local replication handler."""
 import json
 import os
 import re
@@ -8,15 +8,17 @@ from http.client import HTTPConnection
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 import paho.mqtt.client as mqtt
 
-TOPIC = "tm/v1/vps-1"
+NODE = os.environ.get("TM_MQTT_NODE", "vps-1")
+PORT = {"vps-1": 3000, "vps-2": 3138}[NODE]
+TOPIC = "tm/v1/" + NODE
 
 
 def commit(frame, token):
     if frame == {"kind": "probe"}:
         return "probe"
-    if (frame.get("kind"), frame.get("from"), frame.get("to")) != ("events", "yandex-1", "vps-1"):
+    if (frame.get("kind"), frame.get("from"), frame.get("to")) != ("events", "yandex-1", NODE):
         raise ValueError("invalid route")
-    conn = HTTPConnection("127.0.0.1", 3000, timeout=5)
+    conn = HTTPConnection("127.0.0.1", PORT, timeout=5)
     try:
         conn.request("POST", "/api/internal/replication/push",
                      json.dumps(frame, ensure_ascii=False, separators=(",", ":")).encode(),
@@ -60,7 +62,7 @@ def subscribed(client, userdata, mid, reasons, properties):
 if __name__ == "__main__":
     with open(os.path.join(os.environ["CREDENTIALS_DIRECTORY"], "emqx")) as stream:
         config = json.load(stream)
-    receiver = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="tm-vps-1",
+    receiver = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="tm-" + NODE,
                            userdata=(AESGCM(bytes.fromhex(config["key"])), config["localToken"]))
     receiver.username_pw_set(config["username"], config["password"])
     receiver.tls_set()

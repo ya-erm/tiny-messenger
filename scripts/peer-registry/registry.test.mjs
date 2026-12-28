@@ -83,4 +83,14 @@ test('the cloud queue receiver gets the source ARN from a private reference', ()
   const receiver = renderNode(withQueue, config, primary.id);
   assert.equal(receiver.fastPeers.find(p => p.installationId === cloud.id).incomingSecret, config.emqx.localToken);
   assert.equal(JSON.stringify(receiver).includes(config.emqx.password), false);
+  const backup = withQueue.links.find(l => l.from === cloud.id && l.to === 'vps-2');
+  const before = renderNode(withQueue, config, 'vps-2');
+  backup.mqttRef = 'emqx2';
+  config.emqx2 = {...config.emqx, key:'c'.repeat(64)};
+  delete config.emqx2.localToken;
+  const other = JSON.parse(renderNode(withQueue, config, cloud.id).TM_BUS_CONFIG).targets.find(t => t.installationId === 'vps-2');
+  assert.equal(other.direct.secret, config[backup.keyRef]);
+  assert.equal(other.mqtt.key, config.emqx2.key);
+  assert.equal(other.address, undefined);
+  assert.deepEqual(renderNode(withQueue, config, 'vps-2'), before);
 });

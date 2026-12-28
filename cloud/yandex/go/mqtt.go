@@ -41,7 +41,7 @@ func randomHex(size int) string {
 func acquireLink(cfg M) *mqttLink {
 	links.Lock()
 	defer links.Unlock()
-	key := encode(cfg)
+	key := encode(pick(cfg, "host", "username", "password"))
 	if l := links.current; l != nil && links.config == key {
 		select {
 		case <-l.ready:
@@ -86,7 +86,7 @@ func acquireLink(cfg M) *mqttLink {
 	return l
 }
 
-func sealFrame(key []byte, reply, receipt string, frame M) []byte {
+func sealFrame(key []byte, topic, reply, receipt string, frame M) []byte {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		panic(err)
@@ -100,7 +100,7 @@ func sealFrame(key []byte, reply, receipt string, frame M) []byte {
 		panic(err)
 	}
 	body := encode(M{"reply": reply, "receipt": receipt, "expires": time.Now().Unix() + 15, "frame": frame})
-	return gcm.Seal(nonce, nonce, []byte(body), []byte("tm/v1/vps-1"))
+	return gcm.Seal(nonce, nonce, []byte(body), []byte(topic))
 }
 
 func deliverMQTT(ctx context.Context, target, frame M, budget time.Duration) (ok bool) {
@@ -117,7 +117,8 @@ func deliverMQTT(ctx context.Context, target, frame M, budget time.Duration) (ok
 	cfg := get(target, "mqtt")
 	key, err := hex.DecodeString(s(cfg, "key"))
 	host := s(cfg, "host")
-	if err != nil || len(key) != 32 || s(target, "installationId") != "vps-1" ||
+	id := s(target, "installationId")
+	if err != nil || len(key) != 32 || (id != "vps-1" && id != "vps-2") ||
 		!strings.HasSuffix(host, ".emqxsl.com") || strings.ContainsAny(host, "/:@?#") ||
 		s(cfg, "password") == "" || s(cfg, "username") == "" {
 		return false
@@ -137,8 +138,9 @@ func deliverMQTT(ctx context.Context, target, frame M, budget time.Duration) (ok
 	ack := make(chan struct{})
 	l.waiting.Store(receipt, ack)
 	defer l.waiting.Delete(receipt)
-	data := sealFrame(key, l.reply, receipt, frame)
-	go l.client.Publish("tm/v1/vps-1", 1, false, data)
+	topic := "tm/v1/" + id
+	data := sealFrame(key, topic, l.reply, receipt, frame)
+	go l.client.Publish(topic, 1, false, data)
 	select {
 	case <-ctx.Done():
 		return false

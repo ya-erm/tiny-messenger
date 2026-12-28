@@ -45,7 +45,8 @@ export function validateRegistry(registry) {
     requireValue(from && to && from !== to && operational(from) && operational(to), `Link ${id} references a missing, retired or identical node`);
     requireValue(transports.includes(link.transport) && !links.has(id), `Invalid or duplicate link ${id}`);
     if (link.mqttRef !== undefined) {
-      requireValue(link.transport === 'ymq' && from.kind === 'cloud' && from.id === 'yandex-1' && to.id === 'vps-1' && hasRef(link.mqttRef), 'Invalid MQTT route');
+      const supported = (link.transport === 'ymq' && to.id === 'vps-1') || (link.transport === 'direct' && to.id === 'vps-2');
+      requireValue(supported && from.kind === 'cloud' && from.id === 'yandex-1' && hasRef(link.mqttRef), 'Invalid MQTT route');
     }
     if (link.transport === 'exchange') {
       requireValue(from.kind === 'vps' && to.kind === 'cloud' && hasRef(link.keyRef), `Invalid cloud exchange ${id}`);
@@ -120,7 +121,7 @@ export function renderNode(registry, secrets, id) {
   const incoming = [...links.values()].filter(link => link.to === id);
   const outgoing = [...links.values()].filter(link => link.from === id);
   const target = link => nodes.get(link.to);
-  function queueTarget(link) {
+  function mqttSettings(link) {
     let mqtt;
     if (link.mqttRef) {
       const value = requireSecret(secrets, link.mqttRef);
@@ -130,13 +131,17 @@ export function renderNode(registry, secrets, id) {
       const {host, port, username, password, key: encryptionKey} = value;
       mqtt = {host, port, username, password, key: encryptionKey};
     }
+    return mqtt ? {mqtt} : {};
+  }
+  function queueTarget(link) {
     return {installationId:link.to, address:inbox(secrets,target(link)), ...(link.bootstrapCursor !== undefined ? {bootstrapCursor:link.bootstrapCursor} : {}),
-      ...(mqtt ? {mqtt} : {}),
+      ...mqttSettings(link),
       ...(link.direct ? {direct:{url:link.direct.url,secret:key(secrets,link.direct.keyRef)}} : {})};
   }
   if (node.kind === 'cloud') {
     const targets = outgoing.filter(link=>link.transport !== 'exchange').map(link=>link.transport === 'ymq' ? queueTarget(link) : {
       installationId:link.to, bootstrapCursor:link.bootstrapCursor,
+      ...mqttSettings(link),
       direct:{url:target(link).apiOrigin+'/api/internal/replication/push',secret:key(secrets,link.keyRef)},
     });
     const peers = Object.fromEntries(incoming.filter(link=>link.transport === 'exchange').map(link=>[link.from,key(secrets,link.keyRef)]));
@@ -152,7 +157,7 @@ export function renderNode(registry, secrets, id) {
   }
   const exchange = outgoing.find(link=>link.transport === 'exchange');
   const peers = new Map();
-  for (const link of incoming.filter(link => link.mqttRef)) {
+  for (const link of incoming.filter(link => link.mqttRef && link.transport === 'ymq')) {
     const {localToken} = requireSecret(secrets, link.mqttRef);
     requireValue(/^[a-f0-9]{64}$/.test(localToken), 'Missing local MQTT receiver credential');
     peers.set(link.from, {installationId:link.from, incomingSecret:localToken});

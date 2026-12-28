@@ -19,6 +19,9 @@ func publishTargetFrames(ctx context.Context, config, target M, frames []M) {
 			return
 		}
 		if s(target, "address") == "" {
+			if get(target, "mqtt") != nil && retryMQTT(ctx, target, frames, deliverMQTT) {
+				return
+			}
 			panic(err)
 		}
 	}
@@ -28,6 +31,18 @@ func publishTargetFrames(ctx context.Context, config, target M, frames []M) {
 		}
 	}
 	publishFrames(ctx, config, s(target, "address"), frames)
+}
+
+// A failed or partial retry must leave the journal cursor unchanged.
+func retryMQTT(ctx context.Context, target M, frames []M, send func(context.Context, M, M, time.Duration) bool) bool {
+	bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	for _, frame := range frames {
+		if bounded.Err() != nil || !send(bounded, target, frame, 2*time.Second) {
+			return false
+		}
+	}
+	return len(frames) > 0
 }
 
 func pushFrames(ctx context.Context, client *http.Client, target M, frames []M) {
