@@ -3,7 +3,7 @@
 import {
   Archive, AudioLines, Bell, BellOff, Check, CheckCheck, ChevronLeft, Copy, Download, EllipsisVertical,
   Eye, EyeOff, LogOut, Paperclip, Pencil, Phone, RefreshCw, Reply, RotateCw, Send, Settings, Share2, SmilePlus,
-  SquareCheck, Trash2, UserRound, UserRoundPlus, UsersRound, Volume2, VolumeX, X,
+  SquareCheck, Trash2, UserRound, UserRoundMinus, UserRoundPlus, UsersRound, Volume2, VolumeX, X,
 } from "lucide-react";
 import { pendingTokenChange, clearTokenChange } from "@/lib/token-rotation-client";
 import Image, { type StaticImageData } from "next/image";
@@ -392,7 +392,7 @@ const glyphs = {
   check: Check, close: X, copy: Copy, edit: Pencil, eye: Eye, eyeOff: EyeOff, install: Download,
   logout: LogOut, more: EllipsisVertical, phone: Phone, refresh: RefreshCw, reply: Reply, retry: RotateCw,
   select: SquareCheck, send: Send, settings: Settings, share: Share2, smile: SmilePlus,
-  trash: Trash2, user: UserRound, users: UsersRound, volume: Volume2, volumeOff: VolumeX,
+  removeContact: UserRoundMinus, trash: Trash2, user: UserRound, users: UsersRound, volume: Volume2, volumeOff: VolumeX,
 };
 
 type GlyphName = keyof typeof glyphs;
@@ -1793,10 +1793,29 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
         body: JSON.stringify({ identifier: identifier.trim(), alias }),
       });
       await refreshState();
-      setSelectedMessageIds(null);
-      setSelectedChat({ kind: "peer", id: data.contact.userId });
+      if (contactForm === "search" || !contactForm?.saved) {
+        setSelectedMessageIds(null);
+        setSelectedChat({ kind: "peer", id: data.contact.userId });
+      }
       setContactForm(null);
       setNotice(contacts.some(contact => contact.userId === data.contact.userId) ? "Контакт обновлён" : "Контакт добавлен");
+    } catch (error) {
+      setNotice((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeContact(id: string) {
+    setBusy(true);
+    try {
+      await request(`/api/contacts/${id}`, { method: "DELETE" });
+      setContactForm(null);
+      if (selectedChat?.kind === "peer" && selectedChat.id === id && !conversation.length) {
+        setSelectedChat(null);
+      }
+      await refreshState();
+      setNotice("Контакт удалён");
     } catch (error) {
       setNotice((error as Error).message);
     } finally {
@@ -2264,6 +2283,12 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                   <span className="contact-row-actions-chip"><Glyph name="more" /></span>
                 </button>
                 {sidebarMenuOpen ? <div className="conversation-actions-popover contact-row-actions-popover" role="menu">
+                  {peer?.saved && <button type="button" role="menuitem" onClick={() => {
+                    setSidebarActionsChat(null);
+                    setContactForm(peer);
+                  }}>
+                    <Glyph name="edit" />Редактировать контакт
+                  </button>}
                   <button type="button" role="menuitem" disabled={!last} onClick={() => {
                     setSidebarActionsChat(null);
                     setSelectedChat(ref);
@@ -2328,7 +2353,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
             <header className="conversation-header">
               <button className="mobile-back" onClick={closeConversation} aria-label="Назад" data-tooltip="Назад" data-tooltip-position="bottom"><Glyph name="back" /></button>
               <Avatar name={selectedEntry.name} avatarUrl={selectedEntry.avatarUrl} avatarBackground={selectedEntry.avatarBackground} className={`contact-avatar large ${selectedGroup ? "group-avatar" : ""}`} />
-              <div className="conversation-title" data-tooltip={selectedEntry.ref.id} data-tooltip-position="bottom" data-tooltip-align="left">
+              <div className="conversation-title">
                 <strong>{selectedEntry.name}</strong>
                 <span>{selectedGroup
                   ? pluralize(selectedGroup.members.length, ["участник", "участника", "участников"])
@@ -2402,7 +2427,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                         setShowConversationActions(false);
                         setContactForm(selectedPeer);
                       }}>
-                        <Glyph name="edit" />Изменить имя контакта
+                        <Glyph name="edit" />Редактировать контакт
                       </button>}
                       {selectedPeer && <button type="button" role="menuitem" disabled={voice.setupBusy} onClick={() => {
                         setShowConversationActions(false);
@@ -2661,7 +2686,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
       <VoiceExperienceUi voice={voice} />
       {installHelp}
 
-      {contactForm && <ContactDialog initial={contactForm} contacts={contacts} busy={busy} request={request} onClose={() => setContactForm(null)} onSubmit={addContact} />}
+      {contactForm && <ContactDialog initial={contactForm} contacts={contacts} busy={busy} request={request} onClose={() => setContactForm(null)} onSubmit={addContact} onRemove={removeContact} />}
       {showGroupForm && <GroupDialog busy={busy} request={request} contacts={contacts} onClose={() => setShowGroupForm(false)} onSubmit={createGroup} />}
       {membersGroup && <GroupMembersDialog
         group={membersGroup}
@@ -3154,15 +3179,17 @@ function contactProfile(contact: PublicContact): PublicUser {
   return contact.alias ? { ...contact.user, name: contact.alias } : contact.user;
 }
 
-function ContactDialog({ initial, contacts, busy, request, onClose, onSubmit }: {
+function ContactDialog({ initial, contacts, busy, request, onClose, onSubmit, onRemove }: {
   initial: Peer | "search";
   contacts: PublicContact[];
   busy: boolean;
   request: <T>(path: string, init?: RequestInit) => Promise<T>;
   onClose: () => void;
   onSubmit: (id: string, alias: string) => void;
+  onRemove: (id: string) => void;
 }) {
   const [candidate, setCandidate] = useState<Peer | PublicUser | null>(initial === "search" ? null : initial);
+  const [confirmRemoval, setConfirmRemoval] = useState(false);
   const [value, setValue] = useState("");
   const [results, setResults] = useState<PublicUser[]>([]);
   const [searching, setSearching] = useState(false);
@@ -3200,27 +3227,42 @@ function ContactDialog({ initial, contacts, busy, request, onClose, onSubmit }: 
   if (candidate) {
     const existing = contacts.find(contact => contact.userId === candidate.id);
     const profile = existing?.user ?? candidate;
+    const removing = confirmRemoval && !!existing;
     return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
       <form className="modal-card contact-name-card" role="dialog" aria-modal="true" aria-labelledby="contact-name-title"
         onSubmit={event => {
           event.preventDefault();
-          if (!busy) onSubmit(profile.id, String(new FormData(event.currentTarget).get("alias") ?? "").trim());
+          if (!busy && !removing) onSubmit(profile.id, String(new FormData(event.currentTarget).get("alias") ?? "").trim());
         }}>
         <div className="modal-header">
-          {initial === "search" && <button type="button" className="modal-back" aria-label="Назад к поиску" disabled={busy} onClick={() => setCandidate(null)}><Glyph name="back" /></button>}
-          <h2 id="contact-name-title">{existing ? "Изменить имя контакта" : "Добавить в контакты"}</h2>
+          {!removing && initial === "search" && <button type="button" className="modal-back" aria-label="Назад к поиску" disabled={busy} onClick={() => setCandidate(null)}><Glyph name="back" /></button>}
+          <h2 id="contact-name-title">{removing ? "Удалить из контактов?" : existing ? "Редактировать контакт" : "Добавить в контакты"}</h2>
           <button type="button" className="modal-close" disabled={busy} onClick={onClose} aria-label="Закрыть"><Glyph name="close" /></button>
         </div>
         <div className="contact-identity">
           <Avatar name={profile.name} avatarUrl={profile.avatarUrl} avatarBackground={profile.avatarBackground} className="contact-search-avatar" />
           <div><strong>{profile.name}</strong><small>{profile.nickname ? "@" + profile.nickname : profile.id}</small></div>
         </div>
-        <label className="field-label">Имя в моих контактах
-          <input autoFocus name="alias" autoComplete="off" maxLength={LIMITS.contactAlias} defaultValue={existing?.alias || ""}
-            placeholder={profile.name} aria-describedby="contact-name-hint" />
-        </label>
-        <p className="form-hint" id="contact-name-hint">Это имя видно только вам. Оставьте поле пустым, чтобы использовать имя из профиля.</p>
-        <button type="submit" className="primary-button wide" disabled={busy}>{existing ? "Сохранить" : "Добавить в контакты"}</button>
+        <div hidden={removing}>
+          <label className="field-label">Имя в моих контактах
+            <input autoFocus name="alias" autoComplete="off" maxLength={LIMITS.contactAlias} defaultValue={existing?.alias || ""}
+              placeholder={profile.name} aria-describedby="contact-name-hint" />
+          </label>
+          <p className="form-hint" id="contact-name-hint">Это имя видно только вам. Оставьте поле пустым, чтобы использовать имя из профиля.</p>
+          <button type="submit" className="primary-button wide" disabled={busy}>{existing ? "Сохранить" : "Добавить в контакты"}</button>
+          {existing && <button type="button" className="danger-outline-button wide" disabled={busy} onClick={() => setConfirmRemoval(true)}>
+            <Glyph name="removeContact" />Удалить из контактов
+          </button>}
+        </div>
+        {removing && <>
+          <p className="form-hint">{existing.alias && `Имя «${existing.alias}» удалится. `}Переписка сохранится.</p>
+          <div className="action-dialog-buttons">
+            <button type="button" className="cancel-button" autoFocus disabled={busy} onClick={() => setConfirmRemoval(false)}>Отмена</button>
+            <button type="button" className="danger-outline-button" disabled={busy} onClick={() => onRemove(existing.userId)}>
+              <Glyph name="removeContact" />Удалить из контактов
+            </button>
+          </div>
+        </>}
       </form>
     </div>;
   }

@@ -35,7 +35,7 @@ try {
       if (await row.isVisible()) await row.click();
     };
     const shot = async name => {
-      if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: process.env.SCREENSHOT_DIR + "/" + name + "-" + width + ".png" });
+      if (process.env.SCREENSHOT_DIR) await page.screenshot({ animations: "disabled", path: process.env.SCREENSHOT_DIR + "/" + name + "-" + width + ".png" });
     };
     const header = page.locator(".conversation-header");
     const actions = header.getByRole("button", { name: "Действия с диалогом" });
@@ -48,6 +48,8 @@ try {
       await header.getByText(expected, { exact: true }).waitFor();
     };
     await open();
+    await header.locator(".conversation-title").hover();
+    assert.equal(await page.locator(".app-tooltip").isVisible(), false);
     assert.equal(await header.getByRole("button", { name: "Настройки звука" }).count(), 0);
     await header.getByRole("button", { name: "Добавить в контакты" }).click();
     assert.equal(await input.getAttribute("placeholder"), "Борис");
@@ -64,7 +66,7 @@ try {
     assert.equal(await header.getByRole("button", { name: "Добавить в контакты" }).count(), 0);
     await actions.click();
     await shot("contact-menu");
-    const edit = page.getByRole("menuitem", { name: "Изменить имя контакта" });
+    const edit = page.getByRole("menuitem", { name: "Редактировать контакт" });
     await edit.click();
     assert.equal(await input.inputValue(), "Боря из мастерской");
     await save("Боря", "Боря");
@@ -86,8 +88,45 @@ try {
     const saved = (await api("contacts", undefined, me.token)).contacts.find(item => item.userId === another.user.id);
     assert.equal(saved.alias, "Маша");
     assert.equal(saved.user.name, "Мария");
+    if (await header.locator(".mobile-back").isVisible()) await header.locator(".mobile-back").click();
+    const rowMenu = name => page.getByRole("button", { name: "Действия с диалогом " + name, exact: true });
+    await rowMenu("Борис").click();
+    await shot("contact-row-menu");
+    await edit.click();
+    assert.equal(await input.getAttribute("placeholder"), "Борис");
+    await input.fill("Боря");
+    await dialog.locator("button[type=submit]").click();
+    await dialog.waitFor({ state: "detached" });
+    if (width > 800) await header.getByText("Маша", { exact: true }).waitFor();
+    const remove = page.getByRole("menuitem", { name: "Удалить из контактов" });
+    await rowMenu("Боря").click();
+    assert.equal(await remove.count(), 0);
+    await edit.click();
+    await shot("contact-edit");
+    await input.fill("Несохранённое имя");
+    const deleteButton = dialog.getByRole("button", { name: "Удалить из контактов" });
+    await deleteButton.click();
+    await dialog.getByText(/Боря/).waitFor();
+    await shot("contact-remove");
+    await dialog.getByText("Отмена").click();
+    assert.equal(await input.inputValue(), "Несохранённое имя");
+    await dialog.getByRole("button", { name: "Закрыть" }).click();
+    await page.locator(".contact-row").filter({ hasText: "Боря" }).click();
+    await actions.click();
+    assert.equal(await remove.count(), 0);
+    await edit.click();
+    await deleteButton.click();
+    await dialog.getByRole("heading", { name: "Удалить из контактов?" }).waitFor();
+    await deleteButton.click();
+    await header.getByText("Борис", { exact: true }).waitFor();
+    await header.getByRole("button", { name: "Добавить в контакты" }).waitFor();
+    await page.locator(".message-sender").filter({ hasText: "Борис" }).waitFor();
+    await actions.click();
+    assert.equal(await edit.count(), 0);
+    assert.equal(await remove.count(), 0);
+    assert.deepEqual((await api("contacts", undefined, me.token)).contacts.map(item => item.userId), [another.user.id]);
     await page.close();
-    console.log("Contact name, owner isolation, reset and sound menu passed", width);
+    console.log("Contact name, owner isolation, reset, sound, sidebar and removal passed", width);
   }
 } finally {
   await browser.close();
