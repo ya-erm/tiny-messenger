@@ -1,4 +1,4 @@
-import { baseKeymap, setBlockType, splitBlock, toggleMark } from "prosemirror-commands";
+import { baseKeymap, setBlockType, splitBlockAs, toggleMark } from "prosemirror-commands";
 import { history, redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import { Mark, type Node, Schema, Slice } from "prosemirror-model";
@@ -32,30 +32,27 @@ const schema = new Schema({
 });
 
 // Only the message string crosses the editor boundary. Never store or inject HTML.
-function parseMessage(source: string) {
+function parseMessage(source: string, defaultType = schema.nodes.paragraph) {
   const lines: Node[] = [];
-  let type = schema.nodes.paragraph, line: Node[] = [];
-  function finishLine() {
+  let type = defaultType, line: Node[] = [];
+  function finishLine(nextType = defaultType) {
     lines.push(type.create(null, line));
-    type = schema.nodes.paragraph;
+    type = nextType;
     line = [];
   }
-  function append(parts: TextPart[], marks: readonly Mark[]) {
+  function append(parts: TextPart[], marks: readonly Mark[], parent = defaultType) {
     for (const { text, format, url, children } of parts) {
-      if (format === "block") {
-        type = schema.nodes.block;
-        line.push(schema.text(text));
-        continue;
-      }
-      if (format === "quote") type = schema.nodes.quote;
+      const isBlock = format === "block" || format === "quote";
+      const lineType = isBlock ? schema.nodes[format] : parent;
+      if (isBlock) type = lineType;
       let next = marks;
       if (format === "link") {
         const href = url && linkUrl(url);
         if (href) next = schema.mark("link", { href }).addToSet(marks);
-      } else if (format && format !== "quote") next = schema.mark(format).addToSet(marks);
-      if (children) append(children, next);
+      } else if (format && !isBlock) next = schema.mark(format).addToSet(marks);
+      if (children) append(children, next, lineType);
       else text.split("\n").forEach((value, index) => {
-        if (index) finishLine();
+        if (index) finishLine(lineType);
         if (value) line.push(schema.text(value, next));
       });
     }
@@ -69,11 +66,8 @@ const markers: Record<string, string> = { strong: "**", em: "_", u: "++", s: "~~
 
 function serializeMessage(doc: Node) {
   const lines: string[] = [];
-  doc.forEach(line => {
-    if (line.type === schema.nodes.block) {
-      lines.push(line.textContent ? "```\n" + line.textContent + "\n```" : "");
-      return;
-    }
+  const blockLines: string[] = [];
+  doc.forEach((line, _, index) => {
     let value = "", active: readonly Mark[] = [];
     const starts: number[] = [];
     // Keep shared marks open across changes to nested styles.
@@ -105,16 +99,28 @@ function serializeMessage(doc: Node) {
       value += child.text;
     });
     changeMarks([]);
-    lines.push(line.type === schema.nodes.quote && value ? "> " + value : value);
+    if (line.type === schema.nodes.paragraph) {
+      lines.push(value);
+      return;
+    }
+    blockLines.push(value);
+    if (doc.maybeChild(index + 1)?.type === line.type) return;
+    const body = blockLines.join("\n");
+    if (!body.trim()) lines.push(body);
+    else if (line.type === schema.nodes.block) lines.push("```\n" + body + "\n```");
+    else lines.push(blockLines.map(text => "> " + text).join("\n"));
+    blockLines.length = 0;
   });
   return lines.join("\n");
 }
+
+const continueLine = splitBlockAs(node => ({ type: node.type }));
 
 export function editorState(source: string) {
   const doc = parseMessage(source);
   return EditorState.create({
     doc, selection: TextSelection.atEnd(doc),
-    plugins: [history(), keymap({ "Mod-z": undo, "Shift-Mod-z": redo, "Mod-y": redo, "Shift-Enter": splitBlock }), keymap(baseKeymap)],
+    plugins: [history(), keymap({ "Mod-z": undo, "Shift-Mod-z": redo, "Mod-y": redo, "Shift-Enter": continueLine }), keymap(baseKeymap)],
   });
 }
 
@@ -175,11 +181,15 @@ export function createMessageEditor(host: HTMLElement, source: string, onChange:
     },
     handlePaste(view, event) {
       const text = event.clipboardData?.getData("text/plain");
-      if (!text || view.state.selection.$from.parent.type.spec.code) return false;
-      const doc = parseMessage(text.replace(/\r\n?/g, "\n"));
+      const { $from } = view.state.selection;
+      if (!text || $from.parent.type.spec.code) return false;
+      const doc = parseMessage(text, $from.parent.type);
       const tr = view.state.tr;
-      if (doc.childCount === 1 && doc.firstChild?.type === schema.nodes.paragraph && doc.textContent === text) {
+      if (doc.childCount === 1 && doc.firstChild?.type === $from.parent.type && doc.textContent === text) {
         tr.insertText(text);
+      } else if (!$from.parent.content.size && view.state.selection.empty) {
+        // An open slice would discard the first pasted line's block type.
+        tr.replaceSelection(new Slice(doc.content, 0, 0));
       } else tr.replaceSelection(Slice.maxOpen(doc.content));
       view.dispatch(tr.scrollIntoView());
       return true;

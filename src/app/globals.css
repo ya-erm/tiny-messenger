@@ -426,6 +426,13 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 }
 .message-editor :is(p, pre, blockquote) { margin: 0; white-space: pre-wrap; }
 .message-editor blockquote { padding: 3px 9px; background: var(--green-tint); border-left: 3px solid var(--green); border-radius: 5px; }
+/* Keep per-line editing while drawing a single frame around adjacent lines. */
+.message-editor :is(blockquote:has(+ blockquote), pre:has(+ pre)) {
+  padding-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0;
+}
+.message-editor :is(blockquote + blockquote, pre + pre) {
+  padding-top: 0; border-top-left-radius: 0; border-top-right-radius: 0;
+}
 .message-editor ::selection { background: color-mix(in srgb, var(--green) 25%, transparent); }
 .send-button { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; color: #fff; background: var(--green); border: 0; border-radius: 13px 13px 13px 4px; cursor: pointer; box-shadow: 0 8px 16px rgba(47,111,87,.22); }
 .send-button:hover { background: var(--green-dark); }

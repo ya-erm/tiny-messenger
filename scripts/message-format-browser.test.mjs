@@ -16,6 +16,12 @@ async function api(path, token, body, method = "POST") {
 const alice = await api("auth/register", null, { name: "Алиса" });
 const bob = await api("auth/register", null, { name: "Борис" });
 await api("contacts", alice.token, { userId: bob.user.id });
+const fence = code => "```\n" + code + "\n```";
+const codeLines = ["const sum = (a, b) => {", "  return a + b;", "}"];
+const quoteLines = ["Первая строка цитаты", "Вторая строка с **выделением**"];
+const legacy = (await api("messages", alice.token, { toUserId: bob.user.id,
+  text: [...quoteLines.map(line => "> " + line), "", ...codeLines.map(fence)].join("\n"),
+})).message;
 const phrase = "важно 👋 сейчас";
 const source = "Сначала " + phrase + ", потом **важно** 👋 _сейчас_.";
 const { message } = await api("messages", bob.token, { toUserId: alice.user.id, text: source });
@@ -39,6 +45,21 @@ try {
       if (await chat.isVisible()) await chat.click();
     };
     await open();
+    const oldRow = page.locator('[data-message-id="' + legacy.id + '"]');
+    const oldCode = oldRow.locator(".message-code-block");
+    const oldQuote = oldRow.locator(".message-blockquote");
+    await oldCode.first().waitFor();
+    assert.equal(await oldCode.count(), 1);
+    assert.equal(await oldCode.textContent(), codeLines.join("\n"));
+    assert.equal(await oldQuote.count(), 1);
+    assert.equal(await oldQuote.textContent(), "Первая строка цитаты\nВторая строка с выделением");
+    assert.equal(await oldQuote.locator("strong").textContent(), "выделением");
+    if (process.env.SCREENSHOT_DIR) {
+      await page.mouse.move(0, 0);
+      await oldRow.locator(".message-bubble").screenshot({
+        path: process.env.SCREENSHOT_DIR + (mobile ? "/blocks-mobile.png" : "/blocks-desktop.png"),
+      });
+    }
     const original = page.locator('[data-message-id="' + message.id + '"] .message-text');
     await original.locator("strong").waitFor();
     assert.notEqual(await original.evaluate(el => getComputedStyle(el).userSelect), "none");
@@ -234,6 +255,62 @@ try {
     assert.equal(await rich.locator("a").getAttribute("href"), "https://example.org/");
     assert.equal(await rich.locator(".message-code-block").textContent(), "**код**");
     if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: process.env.SCREENSHOT_DIR + "/sent.png" });
+    await input.fill("abc");
+    await input.press("Shift+Enter");
+    await page.keyboard.insertText("  def");
+    await input.selectText();
+    await toolbar.click();
+    await page.getByRole("button", { name: "Блок кода", exact: true }).click();
+    await input.press("ArrowRight");
+    await input.press("Shift+Enter");
+    await page.keyboard.insertText("ghi");
+    const code = input.locator("pre");
+    assert.deepEqual(await code.allTextContents(), ["abc", "  def", "ghi"]);
+    assert.equal(await code.first().evaluate(el => getComputedStyle(el).borderBottomLeftRadius), "0px");
+    async function sendBlock(expected) {
+      const posted = page.waitForResponse(r => r.url().endsWith("/api/mutations")
+        && r.request().method() === "POST" && r.request().postDataJSON().type === "message.create");
+      await input.press("Enter");
+      const response = await posted;
+      assert.ok(response.ok());
+      const saved = response.request().postDataJSON().message;
+      assert.equal(saved.text, expected);
+      return saved.id;
+    }
+    const codeId = await sendBlock(fence("abc\n  def\nghi"));
+    await input.fill("Цитата");
+    await toolbar.click();
+    await blockquote.click();
+    await input.press("Shift+Enter");
+    await page.keyboard.insertText("многострочная");
+    assert.deepEqual(await input.locator("blockquote").allTextContents(), ["Цитата", "многострочная"]);
+    const quoteId = await sendBlock("> Цитата\n> многострочная");
+    await page.reload();
+    await open();
+    assert.equal(await page.locator('[data-message-id="' + codeId + '"] .message-code-block').textContent(), "abc\n  def\nghi");
+    assert.equal(await page.locator('[data-message-id="' + quoteId + '"] .message-blockquote').textContent(), "Цитата\nмногострочная");
+    await oldRow.hover();
+    await oldRow.getByRole("button", { name: "Реакции и действия" }).click();
+    await page.getByRole("menuitem", { name: "Изменить", exact: true }).click();
+    await input.locator("pre").first().waitFor();
+    assert.deepEqual(await input.locator("pre").allTextContents(), codeLines);
+    assert.equal(await input.locator("blockquote").count(), 2);
+    assert.equal(await input.locator("blockquote strong").textContent(), "выделением");
+    await input.press("Escape");
+    await page.waitForFunction(() => document.querySelector(".message-editor").dataset.empty === "true");
+    const pasted = ["> первая", "> ", "> третья", "", "> отдельно", fence("a\n\n  b"), "", fence("c")].join("\n");
+    await input.evaluate((el, text) => {
+      el.focus();
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      el.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+    }, pasted.replaceAll("\n", "\r\n"));
+    assert.deepEqual(await input.locator("blockquote").allTextContents(), ["первая", "", "третья", "отдельно"]);
+    assert.deepEqual(await input.locator("pre").allTextContents(), ["a", "", "  b", "c"]);
+    const pastedId = await sendBlock(pasted);
+    const pastedRow = page.locator('[data-message-id="' + pastedId + '"]');
+    assert.deepEqual(await pastedRow.locator(".message-blockquote").allTextContents(), ["первая\n\nтретья", "отдельно"]);
+    assert.deepEqual(await pastedRow.locator(".message-code-block").allTextContents(), ["a\n\n  b", "c"]);
     await context.close();
   }
   const getQuote = async () => (await api("messages", alice.token, undefined, "GET")).messages.find(m => m.replyToId === message.id).reply;
@@ -243,5 +320,5 @@ try {
   assert.equal(saved.text, phrase);
   assert.equal(saved.available, false);
   assert.deepEqual(errors, []);
-  console.log("Quote selection, mobile layout, Markdown, persistence, highlight, edits and deletion passed");
+  console.log("Quote selection, mobile layout, Markdown, multiline blocks, persistence, highlight, edits and deletion passed");
 } finally { await browser.close(); }
