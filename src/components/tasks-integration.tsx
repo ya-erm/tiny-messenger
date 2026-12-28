@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { MessengerApp } from "@/components/messenger-app";
+import { currentCredential } from "@/lib/client-transport";
 import type { PublicUser } from "@/lib/types";
 
-const TOKEN_KEY = "tiny-messenger:v1:token";
 type User = { id: string; name: string; nickname?: string | null };
 
 async function api<T>(path: string, body: unknown, token = ""): Promise<T> {
@@ -38,7 +38,7 @@ export function TasksConnect({ tasksOrigin }: { tasksOrigin: string }) {
       setState(value);
       setTaskName(preview.name);
       setTaskLogin(preview.login || "");
-      const token = localStorage.getItem(TOKEN_KEY);
+      const token = currentCredential();
       if (!token) return;
       const result = await api<{ user: User }>("/api/auth/session", { token }, token);
       setUser(result.user);
@@ -55,7 +55,7 @@ export function TasksConnect({ tasksOrigin }: { tasksOrigin: string }) {
     setError("");
     try {
       if (!window.opener) throw Error("Откройте подключение из настроек сервиса задач");
-      if (!confirmedToken || localStorage.getItem(TOKEN_KEY) !== confirmedToken) {
+      if (!confirmedToken || currentCredential() !== confirmedToken) {
         setUser(null);
         throw Error("Профиль изменился. Проверьте вход и подтвердите подключение заново.");
       }

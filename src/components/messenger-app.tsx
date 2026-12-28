@@ -45,7 +45,7 @@ import { startChannelTelemetry } from "@/lib/channel-telemetry";
 import {clearImageCache,enableImageCache} from "@/lib/image-cache";
 import { YandexAccount } from "@/components/yandex-auth";
 import { ApiChannelSelector } from "@/components/api-channel-selector";
-import { API_CHANNELS, STATIC_CLIENT, CHANNEL_EVENT, CHANNEL_KEY, fetchChannel, selectedChannel, selectedMode, type ChannelId } from "@/lib/client-transport";
+import { API_CHANNELS, STATIC_CLIENT, CHANNEL_EVENT, CHANNEL_KEY, TOKEN_KEY, currentCredential, fetchChannel, selectedChannel, selectedMode, type ChannelId } from "@/lib/client-transport";
 import { applyCloudChanges, cachePeerProfile, cachedPeerProfile, cacheProfile, cachedProfile, forgetCachedProfile, channelSnapshot, flushMutations, flushReadReceipts, hideCachedMessages, queueMutation, readCachedSnapshot, rememberReadMessages, resolveFailedSend, saveSnapshot, STORAGE_EVENT, type CachedSnapshot, type ReadReceipt } from "@/lib/client-storage";
 import type { Mutation } from "@/lib/mutations/protocol";
 
@@ -56,7 +56,6 @@ function mutationBase(actorId: string) {
   return { protocolVersion: 1 as const, operationId: crypto.randomUUID(), actorId, deviceId, occurredAt: new Date().toISOString() };
 }
 
-const TOKEN_KEY = "tiny-messenger:v1:token";
 const THEME_KEY = "tiny-messenger:v1:theme";
 const PUSH_SUGGESTION_KEY = "tiny-messenger:v1:push-suggestion:";
 const PUSH_SUGGESTION_DELAY = 30_000;
@@ -272,7 +271,7 @@ function isInvalidToken(error: unknown) {
 }
 
 function signInAgainMessage(credential: string) {
-  if (credential.startsWith("tms_")) return "Временная сессия завершена. Войдите через привязанный Яндекс ID или по секретному токену.";
+  if (credential.trim().startsWith("tms_")) return "Для сайта нужен отдельный вход. Войдите через привязанный Яндекс ID или по секретному токену.";
   if (credential.startsWith("tmw_")) return "Сессия Яндекс ID завершена. Войдите через Яндекс снова.";
   return "Сохранённый токен больше не подходит. Введите актуальный.";
 }
@@ -961,6 +960,11 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     let savedToken = window.localStorage.getItem(TOKEN_KEY);
     const attempt = ++restoreAttemptRef.current;
     if (!savedToken) { setPhase("welcome"); return; }
+    if (savedToken.trim().startsWith("tms_")) {
+      // Migrate before reading even an offline profile or replaying a pending write.
+      rejectSession(savedToken);
+      return;
+    }
     let cancelled = false, verified = false, cachedUserId: string | undefined;
     const current = () => !cancelled && restoreAttemptRef.current === attempt
       && window.localStorage.getItem(TOKEN_KEY) === savedToken;
@@ -1620,6 +1624,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     setBusy(true);
     try {
       const cleanToken = existingToken.trim();
+      if (cleanToken.startsWith("tms_")) throw new Error("Ключ из «Задач» не подходит для входа на сайт.");
       const data = await request<{ user: PublicUser }>("/api/auth/session", {
         method: "POST",
         body: JSON.stringify({ token: cleanToken }),
@@ -2928,7 +2933,7 @@ function WelcomeScreen({ busy, signInAgain, notice, sharedLabel, onRegister, onL
         <form onSubmit={(event) => { event.preventDefault(); void onLogin(loginToken); }}>
           <h2>Продолжите общение</h2>
           {signInAgain ? <p className="inline-error" role="alert">{signInAgain}</p> : <p className="form-hint">Введите ваш секретный токен.</p>}
-          <label className="field-label">Секретный токен<input autoFocus required value={loginToken} onChange={(event) => setLoginToken(event.target.value)} placeholder="msg_…" autoComplete="off" /></label>
+          <label className="field-label">Секретный токен<input type="password" autoFocus required value={loginToken} onChange={(event) => setLoginToken(event.target.value)} placeholder="msg_…" autoComplete="off" /></label>
           <button className="primary-button wide login-button" disabled={busy}>{busy ? "Проверяем…" : "Войти по токену"}</button>
         </form>
       )}
@@ -3566,8 +3571,8 @@ function SettingsDialog({
   const [yandexAvatarUrl, setYandexAvatarUrl] = useState<string>();
   const [view, setView] = useState<"profile" | "avatar" | "notifications">("profile");
   const [showToken, setShowToken] = useState(false);
-  const tasksSession = token.startsWith("tms_");
   const yandexSession = token.startsWith("tmw_");
+  const [tokenError, setTokenError] = useState("");
   const [confirmTokenReset, setConfirmTokenReset] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [adminAccess, setAdminAccess] = useState(false);
@@ -3593,6 +3598,32 @@ function SettingsDialog({
       setNotice("Профиль обновлён");
     } catch (error) {
       setNotice((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveExistingToken(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || embedded || !yandexSession) return;
+    const candidate = String(new FormData(event.currentTarget).get("token") || "").trim();
+    if (!candidate.startsWith("msg_")) {
+      setTokenError("Введите секретный токен, который начинается с msg_.");
+      return;
+    }
+    setBusy(true);
+    setTokenError("");
+    try {
+      const result = await fetchApi<{ user: PublicUser }>("/api/auth/session", {
+        method: "POST", body: JSON.stringify({ token: candidate }),
+      }, candidate);
+      if (result.user.id !== user.id) throw new Error("Этот токен принадлежит другому аккаунту.");
+      if (currentCredential() !== token) return;
+      onToken(candidate);
+      setShowToken(false);
+      setNotice("Токен сохранён в этом браузере.");
+    } catch (error) {
+      setTokenError(isInvalidToken(error) ? "Проверьте токен и попробуйте ещё раз." : (error as Error).message);
     } finally {
       setBusy(false);
     }
@@ -3790,10 +3821,18 @@ function SettingsDialog({
         {view === "profile" && !embedded ? <div className="settings-section token-section">
           {/* Not a <label>: it wraps no input, so the first button became its
               implicit labelled control and inherited :hover from the whole block. */}
-          {tasksSession ? <>
-            <strong>Временная сессия</strong>
-            <p className="form-hint">Сессия действует 30 дней. Для повторного входа используйте привязанный Яндекс ID или секретный токен.</p>
-          </> : yandexSession ? <><strong>Вход через Яндекс ID</strong><p className="form-hint">Сессия действует 30 дней. Затем можно снова войти через Яндекс. Для входа по токену создайте резервный токен ниже.</p></> : <><div className="field-label">Секретный токен
+          {yandexSession ? <>
+            <div className="field-label">Секретный токен</div>
+            <p className="form-hint">Вы вошли через Яндекс ID на 30 дней. Для постоянного входа сохраните действующий токен в этом браузере. На других устройствах ничего не изменится.</p>
+            {!confirmTokenReset && !confirmLogout && <form onSubmit={saveExistingToken}>
+              <label className="field-label">Действующий токен
+                <input name="token" type="password" placeholder="msg_…" autoComplete="off" required disabled={busy} onChange={() => setTokenError("")} />
+              </label>
+              {tokenError && <p className="inline-error" role="alert">{tokenError}</p>}
+              <button className="secondary-button wide" disabled={busy}>Сохранить токен</button>
+            </form>}
+            <p className="form-hint">Если токен потерян, его можно заменить. Старый токен перестанет работать.</p>
+          </> : <><div className="field-label">Секретный токен
             <div className="copy-field">
               <code>{showToken ? token : "•".repeat(Math.min(token.length, 20))}</code>
               <button type="button" onClick={() => setShowToken((visible) => !visible)} aria-label={showToken ? "Скрыть токен" : "Показать токен"} data-tooltip={showToken ? "Скрыть токен" : "Показать токен"}><Glyph name={showToken ? "eyeOff" : "eye"} /></button>
@@ -3803,8 +3842,8 @@ function SettingsDialog({
           <p className="form-hint">Он работает как пароль и API-ключ. Сохраните его и никому не показывайте.</p></>}
 
           <div className="account-actions">
-            {!tasksSession && <button type="button" className="danger-link token-reset-link" onClick={() => { setConfirmLogout(false); setConfirmTokenReset(true); }}><Glyph name="refresh" /> {yandexSession ? "Создать резервный токен" : "Сбросить токен"}</button>}
-            <button type="button" className="danger-link logout-link" onClick={() => { setConfirmTokenReset(false); setConfirmLogout(true); }}><Glyph name="logout" /> Выйти из этого браузера</button>
+            <button type="button" className="danger-link token-reset-link" disabled={busy} onClick={() => { setTokenError(""); setConfirmLogout(false); setConfirmTokenReset(true); }}><Glyph name="refresh" /> {yandexSession ? "Заменить токен" : "Сбросить токен"}</button>
+            <button type="button" className="danger-link logout-link" disabled={busy} onClick={() => { setTokenError(""); setConfirmTokenReset(false); setConfirmLogout(true); }}><Glyph name="logout" /> Выйти из этого браузера</button>
           </div>
 
           {confirmTokenReset ? (
@@ -3823,7 +3862,7 @@ function SettingsDialog({
               <strong>Выйти из этого браузера?</strong>
               <p>Данные входа будут удалены из этого браузера. Чтобы снова открыть диалоги, используйте привязанный Яндекс ID или резервный токен.</p>
               <div>
-                {!yandexSession && !tasksSession ? <button type="button" className="copy-token-button" onClick={() => { void navigator.clipboard.writeText(token); setNotice("Токен скопирован"); }}><Glyph name="copy" /> Скопировать токен</button> : null}
+                {!yandexSession ? <button type="button" className="copy-token-button" onClick={() => { void navigator.clipboard.writeText(token); setNotice("Токен скопирован"); }}><Glyph name="copy" /> Скопировать токен</button> : null}
                 <button type="button" className="cancel-button" onClick={() => setConfirmLogout(false)}>Отмена</button>
                 <button type="button" className="danger-button" onClick={() => { void onLogout(); }}>Выйти</button>
               </div>

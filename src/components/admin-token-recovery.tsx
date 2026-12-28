@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { fetchChannel } from "@/lib/client-transport";
+import { currentCredential, fetchChannel } from "@/lib/client-transport";
 import { recoveryLinkFromReceipt } from "@/lib/recovery-client";
 
 export function AdminTokenRecovery({ userId }: { userId: string }) {
@@ -16,7 +16,7 @@ export function AdminTokenRecovery({ userId }: { userId: string }) {
     setCopied(false);
     setError("");
     try {
-      const token = localStorage.getItem("tiny-messenger:v1:token");
+      const token = currentCredential();
       if (!token) throw Error("Войдите под аккаунтом администратора.");
       const response = await fetchChannel("/api/admin/token-recovery", {
         method: "POST",

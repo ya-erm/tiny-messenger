@@ -24,6 +24,9 @@ try {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   let state = "valid";
+  let rotations = 0;
+  const permanent = "msg_1234567890abcdef";
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
   await page.routeWebSocket("**/*", () => {});
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
@@ -32,36 +35,68 @@ try {
       return route.fulfill({ path: fileURLToPath(new URL("../.pages-build/out" + name, import.meta.url)) });
     }
     if (!url.pathname.startsWith("/api/")) return route.abort();
-    if (route.request().headers().authorization) {
+    const auth = route.request().headers().authorization;
+    if (auth?.includes("tms_") || route.request().postData()?.includes("tms_")) errors.push("Tasks token sent by standalone site");
+    if (auth) {
       if (state === "offline") return route.abort();
       if (state === "expired") return route.fulfill({ status: 401, json: { ok: false, error: { code: "invalid_token" } } });
+    }
+    if (url.pathname === "/api/me/token") {
+      rotations++;
+      return route.fulfill({ json: { ok: true, data: { token: route.request().postDataJSON().replacementToken } } });
+    }
+    if (auth === "Bearer msg_wrong" && url.pathname === "/api/auth/session") {
+      return route.fulfill({ json: { ok: true, data: { user: peer } } });
     }
     const data = url.pathname === "/api/sync" ? snapshot : { user, enabled: true, configured: false };
     return route.fulfill({ json: { ok: true, data } });
   });
   await page.goto(origin);
+  await page.locator(".welcome-card").waitFor();
   const setToken = token => page.evaluate(([key, token]) => localStorage.setItem(key, token), [key, token]);
   const getToken = () => page.evaluate(key => localStorage.getItem(key), key);
   const settings = page.getByRole("button", { name: "Настройки", exact: true });
   const history = page.locator(".contact-preview").filter({ hasText: message.text });
-  const expired = page.getByRole("alert").filter({ hasText: "Временная сессия завершена" });
+  const expired = page.getByRole("alert").filter({ hasText: "Сессия Яндекс ID завершена" });
   await setToken("tms_example");
+  await page.reload();
+  await page.getByText(/Для сайта нужен отдельный вход/).waitFor();
+  assert.equal(await getToken(), null);
+  await page.locator(".welcome-card input").fill("tms_pasted");
+  await page.locator(".login-button").click();
+  await page.getByText(/Ключ из «Задач» не подходит/).waitFor();
+  assert.equal(await getToken(), null);
+
+  await setToken("tmw_example");
   await page.reload();
   await history.waitFor();
   await settings.click();
-  await page.getByText("Временная сессия", { exact: true }).waitFor();
-  assert.equal(await page.locator(".token-reset-link, .copy-field").count(), 0);
+  const input = page.getByLabel("Действующий токен");
+  const save = page.getByRole("button", { name: "Сохранить токен" });
+  await input.fill("msg_wrong");
+  await save.click();
+  await page.getByText("Этот токен принадлежит другому аккаунту.").waitFor();
+  assert.equal(await getToken(), "tmw_example");
+  await input.fill(permanent);
+  await save.click();
+  await page.getByRole("button", { name: "Показать токен" }).click();
+  assert.equal(await page.locator(".copy-field code").textContent(), permanent);
+  await page.getByRole("button", { name: "Скопировать токен" }).click();
+  await page.getByText("Токен скопирован").waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), permanent);
+  assert.equal(await getToken(), permanent);
+  assert.equal(rotations, 0);
 
   state = "offline";
   await page.reload();
   await history.waitFor();
   await settings.click();
   await page.locator(".api-channel-measurements").getByText("Ошибка сети").first().waitFor();
-  assert.equal(await getToken(), "tms_example");
+  assert.equal(await getToken(), permanent);
 
   state = "expired";
   await page.reload();
-  await expired.waitFor();
+  await page.getByText(/Сохранённый токен больше не подходит/).waitFor();
   await page.locator(".yandex-login-button").waitFor();
   assert.equal(await getToken(), null);
   assert.equal(await history.count(), 0);
@@ -69,15 +104,26 @@ try {
   await page.getByText("Нет доступного канала", { exact: false }).waitFor({ state: "detached" });
 
   state = "valid";
-  await setToken("tms_fresh");
+  await setToken("tmw_fresh");
   await page.reload();
   await settings.click();
-  await page.getByText("Временная сессия", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Заменить токен" }).click();
+  await page.getByRole("button", { name: "Отмена", exact: true }).click();
+  assert.equal(rotations, 0);
   state = "expired";
   await expired.waitFor();
   assert.equal(await getToken(), null);
+  state = "valid";
+  await setToken("tmw_rotate");
+  await page.reload();
+  await settings.click();
+  await page.getByRole("button", { name: "Заменить токен" }).click();
+  await page.getByRole("button", { name: "Да, сбросить" }).click();
+  await page.locator(".copy-field").waitFor();
+  assert.equal(rotations, 1);
+  assert.match(await getToken(), /^msg_[A-Za-z0-9_-]{16}$/);
   assert.deepEqual(errors, []);
-  console.log("PASS: Tasks settings, offline profile, startup and live session expiry");
+  console.log("PASS: Tasks isolation, verified permanent login, copy, explicit rotation, offline profile and expiry");
 } finally {
   await browser.close();
 }

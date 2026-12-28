@@ -3,7 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import {useEffect, useMemo, useState} from "react";
 import dynamic from "next/dynamic";
 const AdminCommunicationGraph=dynamic(()=>import("@/components/admin-communication-graph").then(module=>module.AdminCommunicationGraph));
-import {fetchChannel,apiChannelLabel} from "@/lib/client-transport";
+import {fetchChannel,apiChannelLabel,currentCredential} from "@/lib/client-transport";
 import {AdminTokenRecovery} from "@/components/admin-token-recovery";
 import {AdminDateRange} from "@/components/admin-date-range";
 import {AdminActivityChart,type ChartView} from "@/components/admin-activity-chart";
@@ -18,7 +18,7 @@ import type {StoredChannelChecks,ChannelObservation} from "@/lib/replication/tel
 type Device = {deviceId:string;firstSeenAt:string;lastSeenAt:string;current:ChannelObservation;sessions:ChannelObservation[];history:ChannelObservation[];events?:TimelineEvent[];eventsTruncated?:boolean;checkHistory?:StoredChannelChecks[]};
 type Overview = {users:AdminUser[];windowStart:string;today:string;generatedAt:string;truncated:boolean;timeZone:string;range?:AdminRange|null};
 async function request<T>(path:string,signal?:AbortSignal):Promise<T> {
- const token=localStorage.getItem("tiny-messenger:v1:token")||"";
+ const token=currentCredential();
  if(!token)throw Error("Войдите в Messenger под аккаунтом администратора.");
  const response=await fetchChannel("/api/admin/"+path,{cache:"no-store",headers:{Authorization:"Bearer "+token},signal});
  const value=await response.json();if(!response.ok||!value.ok)throw Error(value.error?.message||"Не удалось загрузить данные");return value.data;

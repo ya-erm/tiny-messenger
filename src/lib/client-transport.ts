@@ -33,7 +33,8 @@ export function apiChannelLabel(id:string) {
 }
 export const CHANNEL_OPTIONS = [{id:"auto",name:"Авто"},...API_CHANNELS] as const;
 export const YANDEX_GATEWAY_ORIGIN = process.env.NEXT_PUBLIC_CLOUD_API_ORIGIN || baseChannels[2].origin;
-const TOKEN_KEY="tiny-messenger:v1:token",CACHE_KEY="tiny-messenger:v1:route";
+export const TOKEN_KEY="tiny-messenger:v1:token";
+const CACHE_KEY="tiny-messenger:v1:route";
 const targets=API_CHANNELS.filter(c=>c.id!=="default");
 export type Measurement={channel:PhysicalChannel;ok:boolean;latencyMs:number;installationId?:string;status?:number;invalidToken?:boolean;error:"network"|"timeout"|"http"|"invalid-response"|null;route:"primary"|"gateway";at:string};
 const probeRequests=new Map<string,Promise<Measurement>>(),measurementCredentials=new Map<PhysicalChannel,string>();
@@ -86,7 +87,14 @@ async function raw(path:string,init:RequestInit,channel:PhysicalChannel,timeout=
  try{onRoute?.("primary");return await fetch(url,{...bounded,signal:AbortSignal.any([bounded.signal,AbortSignal.timeout(Math.min(1000,timeout))])});}
  catch(error){if(init.signal?.aborted||bounded.signal.aborted)throw error;if(!retrySafe(path,init)){gatewayUntil.set(channel,Date.now()+300000);throw error;}onRoute?.("gateway");const response=await fetch(gateway+path,bounded);gatewayUntil.set(channel,Date.now()+300000);return response;}
 }
-function currentCredential(){try{return localStorage.getItem(TOKEN_KEY)||"";}catch{return "";}}
+// Older Tasks frames used to save their credential in the site's storage.
+// Only the current frame may supply it explicitly, never through a site lookup.
+export function currentCredential(){
+ try {
+  const token=localStorage.getItem(TOKEN_KEY)?.trim() || "";
+  return token.startsWith("tms_") ? "" : token;
+ } catch {return "";}
+}
 export function probeChannel(channel:PhysicalChannel,token=currentCredential(),reuseFreshMs=0):Promise<Measurement>{
  const old=measurements.get(channel);if(old&&measurementCredentials.get(channel)===token&&reuseFreshMs>0&&Date.now()-Date.parse(old.at)<reuseFreshMs)return Promise.resolve(old);
  const key=channel+":"+token,pending=probeRequests.get(key);if(pending)return pending;

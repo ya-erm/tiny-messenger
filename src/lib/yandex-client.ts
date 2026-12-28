@@ -1,9 +1,8 @@
-import {API_CHANNELS, fetchChannel, type ChannelId} from "./client-transport";
+import {API_CHANNELS, currentCredential, fetchChannel, TOKEN_KEY, type ChannelId} from "./client-transport";
 import {cacheProfile} from "./client-storage";
 import type {PublicUser} from "./types";
 
 const FLOW_KEY = "tiny-messenger:v1:yandex-flow";
-const TOKEN_KEY = "tiny-messenger:v1:token";
 type Flow = {state: string; verifier: string; mode: "link" | "login"; userId?: string; returnPath: string; proof?: string; code?: string};
 class YandexError extends Error {
   constructor(message: string, readonly code = "", readonly status = 0) { super(message); }
@@ -63,7 +62,7 @@ export async function completeYandex() {
     localStorage.setItem(TOKEN_KEY, result.token);
     await cacheProfile(result.token, result.user).catch(() => {});
   } else {
-    const token = localStorage.getItem(TOKEN_KEY) || "";
+    const token = currentCredential();
     if (!token) throw new Error("Вы вышли из аккаунта. Войдите по токену и повторите привязку.");
     // Reachable replicas can reject a known conflicting binding before a local commit.
     const checks = await Promise.allSettled(channels.map(channel => call<{canLink: boolean; userId: string}>("finish", {...body, checkOnly: true}, token, channel.id)));

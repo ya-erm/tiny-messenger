@@ -2,7 +2,7 @@
 import { Minus, MousePointerClick, Plus, X } from "lucide-react";
 import {useEffect,useId,useMemo,useState} from "react";
 import {createPortal} from "react-dom";
-import {fetchChannel} from "@/lib/client-transport";
+import {currentCredential,fetchChannel} from "@/lib/client-transport";
 import {russianForm} from "@/lib/russian-count";
 import type {GraphData,GraphNode} from "@/lib/admin/graph";
 const graphFilterOptions = {
@@ -20,7 +20,7 @@ export function AdminCommunicationGraph({revision,onUser}:{revision:number;onUse
  const [filters,setFilters]=useState(defaultFilters);
  const graphId=useId();
  useEffect(()=>{const controller=new AbortController();setBusy(true);setError("");void(async()=>{
-  const token=localStorage.getItem("tiny-messenger:v1:token");if(!token)throw Error("Войдите под аккаунтом администратора.");
+  const token=currentCredential();if(!token)throw Error("Войдите под аккаунтом администратора.");
   const response=await fetchChannel("/api/admin/graph",{cache:"no-store",headers:{Authorization:"Bearer "+token},signal:controller.signal}),value=await response.json();
   if(!response.ok||!value.ok)throw Error(value.error?.message||"Не удалось загрузить граф");if(!controller.signal.aborted)setData(value.data);
  })().catch(reason=>{if(!controller.signal.aborted)setError((reason as Error).message);}).finally(()=>{if(!controller.signal.aborted)setBusy(false);});return()=>controller.abort();},[revision]);
