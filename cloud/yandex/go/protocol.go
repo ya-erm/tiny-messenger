@@ -77,7 +77,8 @@ func parseMutation(v M) M {
 		if !exactKeys(p, "id", "fromUserId", "toUserId", "kind", "text", "sentAt") {
 			bad("Некорректные поля мутации")
 		}
-		if s(p, "kind") != "text" || strings.TrimSpace(s(p, "text")) == "" || len(s(p, "text")) > 16384 {
+		clearCaption := kind == "message.edit" && p["text"] == ""
+		if s(p, "kind") != "text" || strings.TrimSpace(s(p, "text")) == "" && !clearCaption || len(s(p, "text")) > 16384 {
 			bad("Некорректное текстовое сообщение")
 		}
 		for _, k := range []string{"id", "fromUserId", "toUserId"} {

@@ -77,9 +77,65 @@ func TestFilesLifecycleAccessAndThumbnail(t *testing.T) {
 			t.Fatal("access/lifecycle not guarded", err)
 		}
 	}
-	sv.modifyMessage(ctx, actor, "00000000-0000-4000-8000-000000000012", M{"scope": "everyone"}, "delete", false, nil)
+	messageID := "00000000-0000-4000-8000-000000000012"
+	// More replacements than the files-of scan limit must still leave one
+	// readable file, even for an edit without a caption.
+	for i := 0; i < 12; i++ {
+		next := uuid()
+		body["clientRequestId"] = next
+		sv.createFile(ctx, actor, body)
+		files.objects[settings.objectKey("staging", next)] = M{"ContentLength": 42, "ContentType": "image/png", "ETag": "\"source\"", "Metadata": M{"upload-id": next}}
+		sv.completeFile(ctx, actor, next)
+		edit := M{"text": "", "attachmentReplacements": M{id: next}}
+		if i == 0 {
+			_, err = caught(func() any { return sv.modifyMessage(ctx, peer, messageID, edit, "edit", false, nil) })
+			if he, ok := err.(*HTTPError); !ok || he.Status != 403 {
+				t.Fatal("recipient could replace a file", err)
+			}
+		}
+		result := get(sv.modifyMessage(ctx, actor, messageID, edit, "edit", false, nil), "message")
+		items := list(result, "attachments")
+		if len(items) != 1 || m(items[0])["id"] != next || result["text"] != "" || !truth(result["editedAt"]) {
+			t.Fatal("wrong edited message", result)
+		}
+		_, err = caught(func() any { return sv.fileLink(ctx, peer, id, true, false) })
+		if he, ok := err.(*HTTPError); !ok || he.Status != 404 {
+			t.Fatal("old attachment still readable", err)
+		}
+		id = next
+		sv.fileLink(ctx, peer, id, true, false)
+	}
+	sv.modifyMessage(ctx, actor, messageID, M{"scope": "everyone"}, "delete", false, nil)
 	_, err = caught(func() any { return sv.fileLink(ctx, peer, id, true, false) })
 	if he, ok := err.(*HTTPError); !ok || he.Status != 404 {
 		t.Fatal("deleted message attachment readable", err)
+	}
+
+	// A direct message originally sent without files stays in the native journal.
+	textID, fileID := uuid(), uuid()
+	body["clientRequestId"] = fileID
+	sv.createFile(ctx, actor, body)
+	files.objects[settings.objectKey("staging", fileID)] = M{"ContentLength": 42, "ContentType": "image/png", "ETag": "\"source\"", "Metadata": M{"upload-id": fileID}}
+	sv.completeFile(ctx, actor, fileID)
+	send := func(kind, at, text string, changes M) M {
+		message := M{"id": textID, "kind": "text", "fromUserId": actor["id"], "toUserId": peer["id"], "text": text, "sentAt": "2026-01-01T00:00:00.000Z"}
+		op := M{"type": kind, "operationId": uuid(), "protocolVersion": 1, "actorId": actor["id"], "deviceId": browserDevice, "occurredAt": at, "message": message}
+		return sv.mutateWithFiles(ctx, actor, op, "", changes)
+	}
+	send("message.create", "2026-01-01T00:00:00.000Z", "Текст", nil)
+	send("message.edit", "2026-01-01T00:00:01.000Z", "", M{"text": "", "addedAttachmentIds": A{fileID}})
+	if view := sv.message(ctx, peer, textID); view["text"] != "" || len(list(view, "attachments")) != 1 {
+		t.Fatal("missing file on native message", view)
+	}
+	sv.fileLink(ctx, peer, fileID, true, false)
+	_, err = caught(func() any {
+		return send("message.edit", "2026-01-01T00:00:02.000Z", "", M{"text": "", "attachmentReplacements": M{fileID: nil}})
+	})
+	if he, ok := err.(*HTTPError); !ok || he.Status != 422 {
+		t.Fatal("empty message accepted", err)
+	}
+	send("message.edit", "2026-01-01T00:00:03.000Z", "Текст", M{"text": "Текст", "attachmentReplacements": M{fileID: nil}})
+	if view := sv.message(ctx, peer, textID); view["text"] != "Текст" || len(list(view, "attachments")) != 0 {
+		t.Fatal("file was not removed", view)
 	}
 }

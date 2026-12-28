@@ -19,6 +19,10 @@ export async function acceptMutation(tx: Prisma.TransactionClient, input: Mutati
     return { operationId: previous.operationId, messageId: previous.entityId, receivedAt: previous.receivedAt, replayed: true, status: previous.status };
   }
   const messageId = mutationMessageId(operation);
+  if (!options.peerImport && operation.type === "message.edit" && !operation.message.text &&
+    !await tx.attachment.findFirst({ where: { messageId, status: "attached" }, select: { id: true } })) {
+    throw new ApiError(422, "invalid_text", "Введите текст или прикрепите файл");
+  }
   const entries = await tx.mutationOperation.findMany({ where: { entityId: messageId } });
   const operations = entries.map((entry) => parseMutation(JSON.parse(entry.body)));
   const hasCreation = operations.some((op) => op.type === "message.create");

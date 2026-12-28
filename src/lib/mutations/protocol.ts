@@ -80,7 +80,10 @@ export function parseMutation(value: unknown): Mutation {
   keys(operation, [...common, "message"]);
   const message = record(operation.message);
   keys(message, ["id", "fromUserId", "toUserId", "kind", "text", "sentAt"]);
-  if (message.kind !== "text" || typeof message.text !== "string" || !message.text.trim()
+  // An edit can clear the caption. The accepting server checks the resulting
+  // attachments in the transaction; replicated rows can arrive separately.
+  const clearCaption = operation.type === "message.edit" && message.text === "";
+  if (message.kind !== "text" || typeof message.text !== "string" || (!message.text.trim() && !clearCaption)
     || new TextEncoder().encode(message.text).byteLength > 16_384) {
     throw new MutationValidationError("Некорректное текстовое сообщение");
   }

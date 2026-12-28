@@ -2,7 +2,7 @@ import { withReplies } from "@/lib/message-replies";
 import { applyLegacyChange } from "@/lib/mutations/legacy";
 import { ApiError, ok, readJson, route } from "@/lib/api";
 import { authenticate } from "@/lib/auth";
-import { LIMITS } from "@/lib/constants";
+import { editMessageContent } from "@/lib/attachments";
 import { read, write } from "@/lib/db";
 import { canEditMessage, publicMessage } from "@/lib/domain";
 import { assertRateLimit } from "@/lib/rate-limit";
@@ -14,7 +14,7 @@ import {
   toMessageRecord,
   visibleTo,
 } from "@/lib/store";
-import { cleanMessageText, isUuid, validLength } from "@/lib/validation";
+import { isUuid } from "@/lib/validation";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -42,10 +42,6 @@ export const PATCH = route<Context>(async (request, { params }) => {
   const { id } = await params;
   if (!isUuid(id)) throw new ApiError(400, "invalid_message_id", "Некорректный UUID сообщения");
   const body = await readJson(request);
-  const text = cleanMessageText(body.text);
-  if (!validLength(text, 1, LIMITS.message)) {
-    throw new ApiError(422, "invalid_text", "Сообщение не должно быть пустым");
-  }
 
   const message = await write(async (tx) => {
     const found = await tx.message.findFirst({
@@ -56,10 +52,11 @@ export const PATCH = route<Context>(async (request, { params }) => {
     if (!canEditMessage(authenticated, toMessageRecord(found))) {
       throw new ApiError(403, "message_not_editable", "Можно менять только свои текстовые сообщения");
     }
-    const managed = found.text !== text && await applyLegacyChange(tx, id, authenticated, { type: "message.edit", text });
+    const { text, changed } = await editMessageContent(tx, authenticated.id, { kind: "peer", id: found.toUserId }, found, body);
+    const managed = changed && await applyLegacyChange(tx, id, authenticated, { type: "message.edit", text });
     const row = managed
       ? await tx.message.findUniqueOrThrow({ where: { id }, include: messageInclude })
-      : found.text !== text
+      : changed
       ? await tx.message.update({
         where: { id },
         data: { text, editedAt: new Date().toISOString() },

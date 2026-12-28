@@ -100,8 +100,10 @@ export function createFileService(rows, storage = { signedUpload, signedDownload
         if (!item || item.status !== "attached") throw new HttpError(404, "attachment_not_found", "Файл недоступен");
         const grouped = Boolean(item.groupMessageId), messageId = item.groupMessageId || item.messageId;
         if (!messageId) throw new HttpError(404, "attachment_not_found", "Файл недоступен");
-        const message = await row(tx, grouped ? "GroupMessage" : "Message", [messageId]);
-        await messageRecord(tx, message, actor.id, grouped);
+        let message = await row(tx, grouped ? "GroupMessage" : "Message", [messageId]);
+        if (!message && !grouped) message = await rows.nativeView(tx, messageId, actor.id);
+        else await messageRecord(tx, message, actor.id, grouped);
+        if (!message) throw new HttpError(404, "attachment_not_found", "Файл недоступен");
         if (!grouped && await row(tx, "HiddenConversation", [actor.id, message.fromUserId === actor.id ? message.toUserId : message.fromUserId])) throw new HttpError(404, "attachment_not_found", "Файл недоступен");
         return item;
       }, { readOnly: true });

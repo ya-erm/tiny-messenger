@@ -7,7 +7,9 @@ import { read, write, type Db } from "@/lib/db";
 import { attachmentSettings, attachmentObjectKey } from "@/lib/attachment-config";
 import { attachmentPreview, type AttachmentInfo } from "@/lib/attachment-types";
 import { deleteAttachmentObject, freezeAttachment, headAttachment, listAttachmentObjects, signedDownload, signedUpload } from "@/lib/attachment-storage";
-import { isUuid } from "@/lib/validation";
+import { LIMITS } from "@/lib/constants";
+import { planAttachmentEdit } from "@/lib/attachment-edit";
+import { cleanMessageText, isUuid, validLength } from "@/lib/validation";
 
 export interface AttachmentChat { kind: "peer" | "group"; id: string }
 const leaseDuration = 120_000;
@@ -132,14 +134,47 @@ export async function cancelAttachment(userId: string, id: string) {
   });
 }
 
-export async function attachFiles(tx: Prisma.TransactionClient, userId: string, chat: AttachmentChat, ids: string[], messageId: string) {
-  if (!ids.length) return;
+async function checkUploads(tx: Prisma.TransactionClient, userId: string, chat: AttachmentChat, ids: string[]) {
   const rows = await tx.attachment.findMany({ where: { id: { in: ids } } });
   if (rows.length !== ids.length || rows.some((row) => row.uploaderId !== userId || row.chatKind !== chat.kind || row.chatId !== chat.id || row.status !== "uploaded" || row.messageId || row.groupMessageId || Date.parse(row.abandonAt) <= Date.now())) {
     throw new ApiError(409, "attachment_not_ready", "Можно отправить только свои проверенные файлы из этого чата");
   }
+}
+
+export async function attachFiles(tx: Prisma.TransactionClient, userId: string, chat: AttachmentChat, ids: string[], messageId: string) {
+  if (!ids.length) return;
+  await checkUploads(tx, userId, chat, ids);
   const changed = await tx.attachment.updateMany({ where: { id: { in: ids }, status: "uploaded", messageId: null, groupMessageId: null }, data: { status: "attached", ...(chat.kind === "peer" ? { messageId } : { groupMessageId: messageId }) } });
   if (changed.count !== ids.length) throw new ApiError(409, "attachment_changed", "Вложения уже использованы или изменились");
+}
+
+// Apply a sparse map of old -> new IDs inside the same transaction as the
+// caption. A stale editor cannot detach a file that has since been replaced.
+export async function editMessageContent(tx: Prisma.TransactionClient, userId: string, chat: AttachmentChat,
+  message: { id: string; text: string; attachments: Attachment[] }, body: Record<string, unknown>) {
+  const text = cleanMessageText(body.text);
+  if (!validLength(text, 0, LIMITS.message)) throw new ApiError(422, "invalid_text", "Слишком длинное сообщение");
+  const { detached, uploads, replacedBy } = planAttachmentEdit(body, message.attachments, attachmentSettings().maxFilesPerMessage);
+  if (!detached.length && !uploads.length) return { text, changed: text !== message.text };
+  const parent = chat.kind === "peer" ? { messageId: message.id } : { groupMessageId: message.id };
+  if (uploads.length) await checkUploads(tx, userId, chat, uploads);
+  for (const id of uploads) {
+    // Replacements keep the gallery position. New files retain their upload time.
+    const original = message.attachments.find(file => file.id === replacedBy.get(id));
+    const changed = await tx.attachment.updateMany({
+      where: { id, status: "uploaded", messageId: null, groupMessageId: null },
+      data: { ...parent, status: "attached", ...(original && { createdAt: original.createdAt }) },
+    });
+    if (!changed.count) throw new ApiError(409, "attachment_changed", "Вложение уже использовано");
+  }
+  if (detached.length) {
+    const result = await tx.attachment.updateMany({
+      where: { ...parent, id: { in: detached }, uploaderId: userId, status: "attached" },
+      data: { messageId: null, groupMessageId: null },
+    });
+    if (result.count !== detached.length) throw new ApiError(409, "attachment_changed", "Вложения изменились");
+  }
+  return { text, changed: true };
 }
 
 export async function attachmentLink(userId: string, id: string, preview: boolean, thumbnail=false) {

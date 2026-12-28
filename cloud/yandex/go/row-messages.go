@@ -8,6 +8,76 @@ import (
 
 var optionIDRE = regexpMust(`^[A-Za-z0-9._~-]{1,64}$`)
 
+func (r *Rows) readyFile(id, actor, recipient string, grouped bool) M {
+	kind := "peer"
+	if grouped {
+		kind = "group"
+	}
+	item := r.file(id)
+	if item == nil || s(item, "uploaderId") != actor || s(item, "chatKind") != kind || s(item, "chatId") != recipient || s(item, "status") != "uploaded" || truth(item["messageId"]) || truth(item["groupMessageId"]) || s(item, "abandonAt") <= now() {
+		fail(409, "attachment_not_ready", "Файл ещё не готов или относится к другому чату")
+	}
+	return item
+}
+
+func (r *Rows) editFiles(message, body M, grouped bool) {
+	changes := get(body, "attachmentReplacements")
+	added := list(body, "addedAttachmentIds")
+	if own(body, "attachmentReplacements") && changes == nil || own(body, "addedAttachmentIds") && !isArray(body["addedAttachmentIds"]) {
+		fail(422, "invalid_attachments", "Некорректный список вложений")
+	}
+	field, recipient := "messageId", s(message, "toUserId")
+	if grouped {
+		field, recipient = "groupMessageId", s(message, "groupId")
+	}
+	actor := s(message, "fromUserId")
+	current := r.messageFiles(s(message, "id"), grouped)
+	uploads := map[string]M{}
+	add := func(id any, original M) {
+		if _, duplicate := uploads[str(id)]; !validUUID(id) || duplicate {
+			fail(422, "invalid_attachments", "Некорректный список вложений")
+		}
+		uploads[str(id)] = original
+	}
+	for from, to := range changes {
+		var old M
+		for _, file := range current {
+			if s(file, "id") == from && s(file, "uploaderId") == actor {
+				old = file
+			}
+		}
+		if old == nil {
+			fail(409, "attachment_changed", "Вложения изменились. Откройте сообщение заново.")
+		}
+		if to != nil {
+			add(to, old)
+		}
+	}
+	for _, id := range added {
+		add(id, nil)
+	}
+	count := len(current) - len(changes) + len(uploads)
+	if count > 4 && count > len(current) {
+		fail(422, "invalid_attachments", "Превышен лимит вложений")
+	}
+	if count == 0 && strings.TrimSpace(s(body, "text")) == "" {
+		fail(422, "invalid_text", "Введите текст или прикрепите файл")
+	}
+	for id := range uploads {
+		r.readyFile(id, actor, recipient, grouped)
+	}
+	for id, old := range uploads {
+		patch := M{"id": id, field: message["id"], "status": "attached"}
+		if old != nil {
+			patch["createdAt"] = old["createdAt"]
+		}
+		r.put("Attachment", patch, false, true)
+	}
+	for id := range changes {
+		r.put("Attachment", M{"id": id, field: nil}, false, true)
+	}
+}
+
 func (sv *Service) createMessage(ctx context.Context, actor, body M, grouped bool) M {
 	table := messageTable(grouped)
 	text := strings.TrimSpace(s(body, "text"))
@@ -104,16 +174,8 @@ func (sv *Service) createMessage(ctx context.Context, actor, body M, grouped boo
 			}
 		}
 		attachments := []M{}
-		chatKind := "peer"
-		if grouped {
-			chatKind = "group"
-		}
 		for _, v := range files {
-			item := r.file(str(v))
-			if item == nil || s(item, "uploaderId") != s(actor, "id") || s(item, "chatKind") != chatKind || s(item, "chatId") != recipient || s(item, "status") != "uploaded" || truth(item["messageId"]) || truth(item["groupMessageId"]) || s(item, "abandonAt") <= now() {
-				fail(409, "attachment_not_ready", "Файл ещё не готов или относится к другому чату")
-			}
-			attachments = append(attachments, item)
+			attachments = append(attachments, r.readyFile(str(v), s(actor, "id"), recipient, grouped))
 		}
 		if own(body, "clientSentAt") && !validUTC(body["clientSentAt"]) {
 			fail(422, "invalid_timestamp", "Некорректное время отправки")
@@ -185,13 +247,19 @@ func (sv *Service) modifyMessage(ctx context.Context, actor M, id string, body M
 			}
 		}
 		data := r.row(table, id)
-		r.messageRecord(data, s(actor, "id"), grouped, true)
+		current := r.messageRecord(data, s(actor, "id"), grouped, true)
 		var result M
 		switch action {
 		case "edit":
 			text := strings.TrimSpace(s(body, "text"))
-			if s(data, "fromUserId") != s(actor, "id") || s(data, "kind") == "choice" || text == "" || utf16len(text) > 16384 {
+			if s(data, "fromUserId") != s(actor, "id") || s(data, "kind") == "choice" {
 				fail(403, "message_not_editable", "Можно менять только своё текстовое сообщение")
+			}
+			if _, ok := body["text"].(string); !ok || text == "" && len(list(current, "attachments")) == 0 && len(list(body, "addedAttachmentIds")) == 0 || utf16len(text) > 16384 {
+				fail(422, "invalid_text", "Укажите текст сообщения или оставьте вложение")
+			}
+			if own(body, "attachmentReplacements") || own(body, "addedAttachmentIds") {
+				r.editFiles(data, body, grouped)
 			}
 			r.put(table, M{"id": id, "text": text, "editedAt": now()}, false, true)
 		case "delete":

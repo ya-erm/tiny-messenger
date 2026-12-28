@@ -4,6 +4,7 @@ import { ROW_TABLES, effectiveRowData, rowBucket, rowKey, rowIdentity, parseRowO
 import { appendReplication } from "./replication.mjs";
 import { HttpError } from "./errors.mjs";
 import { attachmentPreview } from "../shared/attachment-types.mjs";
+import { planAttachmentEdit } from "../shared/attachment-edit.mjs";
 const uuid = (value) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
 const clean = (value) => typeof value === "string" ? value.trim() : "";
 const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -38,6 +39,38 @@ export function createRowService(baseDatabase, native, installationId) {
     return value.public = { ...Object.fromEntries(["id", "name", "ownerId", "createdAt", "updatedAt", "avatarUrl", "avatarBackground"].filter((key) => data[key] != null).map((key) => [key, data[key]])), members: people };
   }
   async function file(tx, id) { return row(tx, "Attachment", [id]); }
+  async function readyFile(tx, id, actor, grouped, recipient) {
+    const item = await file(tx, id);
+    if (!item || item.uploaderId !== actor.id || item.chatKind !== (grouped ? "group" : "peer") || item.chatId !== recipient || item.status !== "uploaded" || item.messageId || item.groupMessageId || item.abandonAt <= new Date().toISOString())
+      throw new HttpError(409, "attachment_not_ready", "Файл ещё не готов или относится к другому чату");
+    return item;
+  }
+  async function messageFiles(tx, id, grouped) {
+    const files = [];
+    for (const item of await tx.scan("files-of:" + id, 10)) {
+      const attachment = await file(tx, item.id);
+      if (attachment?.status === "attached" && attachment[grouped ? "groupMessageId" : "messageId"] === id) files.push(attachment);
+    }
+    return files.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  }
+  async function editFiles(tx, actor, message, grouped, body) {
+    const current = await messageFiles(tx, message.id, grouped);
+    const { detached, uploads, replacedBy } = planAttachmentEdit(body, current, 4);
+    const field = grouped ? "groupMessageId" : "messageId";
+    for (const id of uploads) await readyFile(tx, id, actor, grouped, grouped ? message.groupId : message.toUserId);
+    for (const id of uploads) {
+      const old = current.find(file => file.id === replacedBy.get(id));
+      await put(tx, "Attachment", { id, [field]: message.id, status: "attached", ...(old && { createdAt: old.createdAt }) }, false, true);
+    }
+    for (const id of detached) await put(tx, "Attachment", { id, [field]: null }, false, true);
+  }
+  async function nativeView(tx, id, viewer) {
+    const state = await tx.get("states", id);
+    const original = state?.operations?.find(op => op.type === "message.create")?.message;
+    if (!original || ![original.fromUserId, original.toUserId].includes(viewer)) return;
+    const view = await tx.getView(viewer, original.sentAt, id);
+    if (view && !view.deleted && !view.hidden) return view;
+  }
   function fileInfo(data) { return { hasThumbnail:Boolean(data.thumbnailKey), id: data.id, originalName: data.originalName, contentType: data.contentType,
     size: Number(data.confirmedSize ?? data.requestedSize), preview: attachmentPreview(data.contentType) }; }
   async function messageRecord(tx, data, viewer, groupMessage = false, resolveReply = true) {
@@ -51,11 +84,7 @@ export function createRowService(baseDatabase, native, installationId) {
     let result = messageCache.get(cacheKey);
     if (!result) {
     const reactions = (await children(tx, table + "Reaction", data.id)).map(({ userId, emoji }) => ({ userId, emoji })).sort((a, b) => a.userId.localeCompare(b.userId));
-    const attachments = [];
-    for (const item of await tx.scan("files-of:" + data.id, 10)) {
-      const attachment = await file(tx, item.id);
-      if (attachment?.status === "attached" && (attachment.messageId === data.id || attachment.groupMessageId === data.id)) attachments.push(fileInfo(attachment));
-    }
+    const attachments = (await messageFiles(tx, data.id, groupMessage)).map(fileInfo);
     let status = "sent";
     if (groupMessage) {
       const groupMarks = cache(tx).marks;
@@ -109,6 +138,24 @@ export function createRowService(baseDatabase, native, installationId) {
   }
   async function refreshMessage(tx, id, grouped) {
     const table = grouped ? "GroupMessage" : "Message", item = await state(tx, table, [id]);
+    // Native text messages may receive their first files after creation.
+    // Refresh existing visible views when attachment rows arrive from a peer.
+    if (!item && !grouped) {
+      const state = await tx.get("states", id);
+      const original = state?.operations?.find(op => op.type === "message.create")?.message;
+      if (!original) return;
+      const attachments = (await messageFiles(tx, id, false)).map(fileInfo);
+      for (const viewer of [original.fromUserId, original.toUserId]) {
+        const view = await tx.getView(viewer, original.sentAt, id);
+        if (!view || view.deleted || view.hidden || JSON.stringify(view.attachments || []) === JSON.stringify(attachments)) continue;
+        const message = { ...view };
+        if (attachments.length) message.attachments = attachments;
+        else delete message.attachments;
+        await tx.putView(viewer, message);
+        await tx.addFeed(viewer, await tx.nextSequence(), { type: "message", message });
+      }
+      return;
+    }
     if (!item) return;
     const data = item.data;
     if (!data.sentAt || !data.fromUserId || !(grouped ? data.groupId : data.toUserId)) return;
@@ -169,7 +216,10 @@ export function createRowService(baseDatabase, native, installationId) {
     if (operation.table === "Attachment") {
       await tx.put("files-by:" + data.uploaderId, data.id, { id: data.id });
       if (data.clientRequestId) await tx.put("file-request:" + data.uploaderId, data.clientRequestId, { id: data.id });
-      for (const id of new Set([old?.data.messageId, old?.data.groupMessageId, data.messageId, data.groupMessageId].filter(Boolean))) await tx.put("files-of:" + id, data.id, { id: data.id });
+      for (const id of new Set([old?.data.messageId, old?.data.groupMessageId, data.messageId, data.groupMessageId].filter(Boolean))) {
+        if (id === data.messageId || id === data.groupMessageId) await tx.put("files-of:" + id, data.id, { id: data.id });
+        else await tx.delete("files-of:" + id, data.id);
+      }
       for (const id of [old?.data.messageId, data.messageId]) message(id, false);
       for (const id of [old?.data.groupMessageId, data.groupMessageId]) message(id, true);
     } else if (operation.table === "HiddenConversation") {
@@ -204,6 +254,7 @@ export function createRowService(baseDatabase, native, installationId) {
   }
   const service = {
     database, row, state, children, group, file, fileInfo, messageRecord, put, apply,
+    messageFiles, editFiles, nativeView, detachFiles,
     async clearConversation(tx, ownerId, peerId) {
       const previous = await state(tx, "HiddenConversation", [ownerId, peerId]);
       const metadata = await tx.get("user-state", ownerId) || {};
@@ -267,12 +318,7 @@ export function createRowService(baseDatabase, native, installationId) {
           if (quote) replyQuote = JSON.stringify({ senderName: original.senderName, ...quote });
         }
         const attachments = [];
-        for (const id of files) {
-          const item = await file(tx, id);
-          if (!item || item.uploaderId !== actor.id || item.chatKind !== (grouped ? "group" : "peer") || item.chatId !== recipient || item.status !== "uploaded" || item.messageId || item.groupMessageId || item.abandonAt <= new Date().toISOString())
-            throw new HttpError(409, "attachment_not_ready", "Файл ещё не готов или относится к другому чату");
-          attachments.push(item);
-        }
+        for (const id of files) attachments.push(await readyFile(tx, id, actor, grouped, recipient));
         if (body.clientSentAt !== undefined && (typeof body.clientSentAt !== "string" || !Number.isFinite(Date.parse(body.clientSentAt)) || new Date(body.clientSentAt).toISOString() !== body.clientSentAt)) throw new HttpError(422, "invalid_timestamp", "Некорректное время отправки");
         const id = requestId || randomUUID(), sentAt = body.clientSentAt || new Date().toISOString();
         const data = full(table, { id, fromUserId: actor.id, senderName: actor.name, text, sentAt, ...(grouped ? { groupId: recipient } : { toUserId: recipient, kind }), clientRequestId: requestId, requestHash, replyToId: body.replyToId });
@@ -288,10 +334,13 @@ export function createRowService(baseDatabase, native, installationId) {
       const table = grouped ? "GroupMessage" : "Message";
       const modify = async (tx) => {
         const data = await row(tx, table, [id]);
-        await messageRecord(tx, data, actor.id, grouped);
+        const current = await messageRecord(tx, data, actor.id, grouped);
         if (action === "edit") {
           const text = clean(body.text);
-          if (data.fromUserId !== actor.id || data.kind === "choice" || !text || text.length > 16384) throw new HttpError(403, "message_not_editable", "Можно менять только своё текстовое сообщение");
+          if (data.fromUserId !== actor.id || data.kind === "choice") throw new HttpError(403, "message_not_editable", "Можно менять только своё текстовое сообщение");
+          if (typeof body.text !== "string" || (!text && !current.attachments?.length && !body.addedAttachmentIds?.length) || text.length > 16384)
+            throw new HttpError(422, "invalid_text", "Укажите текст сообщения или оставьте вложение");
+          if (body.attachmentReplacements !== undefined || body.addedAttachmentIds !== undefined) await editFiles(tx, actor, data, grouped, body);
           await put(tx, table, { id, text, editedAt: new Date().toISOString() }, false, true);
         } else if (action === "delete") {
           if (!["me", "everyone"].includes(body.scope)) throw new HttpError(422, "invalid_delete_scope", "Некорректный вид удаления");

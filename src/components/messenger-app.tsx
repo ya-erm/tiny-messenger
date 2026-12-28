@@ -191,6 +191,8 @@ type Peer = { id: string; name: string; nickname?: string; avatarUrl?: string; a
 type ChatRef = { kind: "peer" | "group"; id: string };
 type ChatEntry = { ref: ChatRef; name: string; avatarUrl?: string; avatarBackground?: string; peer?: Peer; group?: PublicGroup };
 type ChatMessage = PublicMessage | PublicGroupMessage;
+type EditingMessage = Pick<ChatMessage, "id" | "text" | "attachments" | "fromUserId">;
+type AttachmentChanges = { attachmentReplacements: Record<string, string | null>; addedAttachmentIds: string[] };
 type SendInput = { text: string; kind: "text" | "choice"; left: string; right: string; attachments: AttachmentInfo[]; clientRequestId: string; clientSentAt: string; reply?: MessageReply };
 type ReadState = { chatId: string; lastDeliveredAt?: string; lastReadAt?: string };
 type NotificationOpen = { messageId: string; accountId?: string; chat?: ChatRef; nonce: number; quote?: SelectionQuote };
@@ -838,7 +840,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   const [sendCooldownSeconds, setSendCooldownSeconds] = useState(0);
   const [selectedMessageIds, setSelectedMessageIds] = useState<string[] | null>(null);
   // Capture the edit target when the editor opens so sync cannot reinitialize the draft.
-  const [editingMessage, setEditingMessage] = useState<Pick<ChatMessage, "id" | "text"> | null>(null);
+  const [editingMessage, setEditingMessage] = useState<EditingMessage | null>(null);
   const editingMessageId = editingMessage?.id;
   const [replyTarget, setReplyTarget] = useState<{ chat: string; id: string; quote?: SelectionQuote } | null>(null);
   useEffect(() => {
@@ -2092,20 +2094,30 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   const deleteForEveryoneAllowed = selectedChat?.kind !== "group"
     || (messageDeleteIds ?? []).every((id) => conversation.find((message) => message.id === id)?.fromUserId === user?.id);
 
-  async function editMessage(text: string) {
+  async function editMessage(text: string, changes: AttachmentChanges | undefined, onSaved: () => void) {
     if (!editingMessageId) return;
     setBusy(true);
     try {
       const target = messages.find((message) => message.id === editingMessageId);
-      if (cloudChannel && selectedChat?.kind === "peer" && user && target) {
+      if (cloudChannel && selectedChat?.kind === "peer" && user && target && !changes && text.trim()) {
         await enqueueOperation({ ...mutationBase(user.id), type: "message.edit", message: {
           id: target.id, fromUserId: target.fromUserId, toUserId: target.toUserId, kind: "text", text, sentAt: target.sentAt,
         } });
-      } else await request(`/api/${selectedChat?.kind === "group" ? "group-messages" : "messages"}/${editingMessageId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ text }),
-      });
-      setEditingMessage(null);
+      } else {
+        const { message } = await request<{ message: ChatMessage }>(`/api/${selectedChat?.kind === "group" ? "group-messages" : "messages"}/${editingMessageId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ text, ...changes }),
+        });
+        if (changes) {
+          const saved = new Set(message.attachments?.map(file => file.id));
+          if (changes.addedAttachmentIds.some(id => !saved.has(id)) ||
+            Object.entries(changes.attachmentReplacements).some(([from, to]) => saved.has(from) || (to && !saved.has(to)))) {
+            throw new Error("Сервер не подтвердил изменение вложений");
+          }
+          onSaved();
+        }
+      }
+      setEditingMessage(current => current?.id === editingMessageId ? null : current);
       await refreshState();
       setNotice("Сообщение изменено");
     } catch (error) {
@@ -2950,11 +2962,13 @@ function ConversationPanel({ children, chat, request, busy, sendCooldownSeconds,
   onSend: (input: SendInput) => Promise<void>;
   reply: MessageReply | null;
   onCancelReply: () => void;
-  editing: { text: string } | null;
-  onEdit: (text: string) => Promise<void>;
+  editing: EditingMessage | null;
+  onEdit: (text: string, changes: AttachmentChanges | undefined, onSaved: () => void) => Promise<void>;
   onCancelEdit: () => void;
 }) {
   const draft = useAttachmentDraft(chat, request);
+  const editDraft = useAttachmentDraft(chat, request, editing);
+  const activeDraft = editing ? editDraft : draft;
   const replyRef = useRef(reply);
   replyRef.current = reply;
   const [limits, setLimits] = useState<AttachmentLimits | null>(null);
@@ -2996,10 +3010,10 @@ function ConversationPanel({ children, chat, request, busy, sendCooldownSeconds,
     }
   }, [editing]);
 
-  const unchanged = Boolean(editing) && text.trim() === editing?.text;
   const cooling = !editing && sendCooldownSeconds > 0;
+  const blocked = busy || cooling || activeDraft.blocked || (!text.trim() && !activeDraft.fileCount);
   const [draggingFiles, setDraggingFiles] = useState(false);
-  const canAttach = !editing && !busy && limits?.enabled;
+  const canAttach = !busy && limits?.enabled;
 
   function dragFiles(event: DragEvent<HTMLElement>) {
     if (!event.dataTransfer.types.includes("Files")) return;
@@ -3013,7 +3027,7 @@ function ConversationPanel({ children, chat, request, busy, sendCooldownSeconds,
     if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
     if (!canAttach) return;
-    draft.select(Array.from(event.dataTransfer.files), limits, "media");
+    activeDraft.select(Array.from(event.dataTransfer.files), limits, "media");
   }
 
   function pasteFiles(event: ClipboardEvent<HTMLDivElement>) {
@@ -3022,15 +3036,26 @@ function ConversationPanel({ children, chat, request, busy, sendCooldownSeconds,
     if (!files.length) return;
     event.preventDefault();
     event.stopPropagation();
-    draft.select(files, limits, "media");
+    activeDraft.select(files, limits, "media");
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (submitting.current || busy || cooling || (editing ? !text.trim() : draft.blocked || (!text.trim() && !draft.ids.length))) return;
+    if (submitting.current || blocked) return;
     if (editing) {
-      if (unchanged) { onCancelEdit(); return; }
-      try { await onEdit(text); } catch { /* The parent displays the API error. */ }
+      const filesChanged = editDraft.files.length || editDraft.removed.length;
+      if (text.trim() === editing.text && !filesChanged) { onCancelEdit(); return; }
+      const changes: AttachmentChanges = { attachmentReplacements: {}, addedAttachmentIds: [] };
+      for (const id of editDraft.removed) changes.attachmentReplacements[id] = null;
+      for (const file of editDraft.files) {
+        if (!file.id) return;
+        if (file.replaces) changes.attachmentReplacements[file.replaces] = file.id;
+        else changes.addedAttachmentIds.push(file.id);
+      }
+      submitting.current = true;
+      try { await onEdit(text, filesChanged ? changes : undefined, editDraft.clearSent); }
+      catch { /* Keep the edited attachments available for retry. */ }
+      finally { submitting.current = false; }
       return;
     }
     submitting.current = true;
@@ -3062,14 +3087,16 @@ function ConversationPanel({ children, chat, request, busy, sendCooldownSeconds,
       <div className="editing-banner">
         <Glyph name="edit" />
         <div className="editing-copy"><strong>Изменение сообщения</strong></div>
-        <button type="button" className="small-icon-button" onClick={onCancelEdit} aria-label="Отменить изменение" data-tooltip="Отменить"><Glyph name="close" /></button>
+        {editDraft.removed.length > 0 && <button type="button" className="restore-attachment" onClick={editDraft.restoreLast}
+          disabled={busy || Boolean(limits && editDraft.fileCount >= limits.maxFilesPerMessage)}>Вернуть вложение</button>}
+        <button type="button" className="small-icon-button" disabled={busy} onClick={onCancelEdit} aria-label="Отменить изменение" data-tooltip="Отменить"><Glyph name="close" /></button>
       </div>
     ) : kind === "choice" ? (
       <div className="composer-poll-heading"><strong>Опрос</strong><span>Два варианта ответа</span><button type="button" className="small-icon-button" aria-label="Отменить опрос" onClick={() => setKind("text")}><Glyph name="close" /></button></div>
     ) : null}
     {formatting.panel}
     <div className="composer-line">
-      <ComposerTools key={`${chatKey(chat)}:${Boolean(editing)}`} limits={limits} fileCount={draft.files.length} disabled={busy} editing={Boolean(editing)} allowChoice={allowChoice} onFiles={(files, mode) => { if (limits) draft.select(files, limits, mode); }} onPoll={() => { setKind("choice"); focusEditor(); }} onEmoji={formatting.insertEmoji} />
+      <ComposerTools key={`${chatKey(chat)}:${Boolean(editing)}`} limits={limits} fileCount={activeDraft.fileCount} disabled={busy} editing={Boolean(editing)} allowChoice={allowChoice} onFiles={(files, mode) => { if (limits) activeDraft.select(files, limits, mode); }} onPoll={() => { setKind("choice"); focusEditor(); }} onEmoji={formatting.insertEmoji} />
       {formatting.toggle}
       <div ref={formatting.host} className="message-editor" data-empty={!text} onPasteCapture={pasteFiles} onKeyDownCapture={event => {
         if (event.nativeEvent.isComposing) return;
@@ -3077,7 +3104,8 @@ function ConversationPanel({ children, chat, request, busy, sendCooldownSeconds,
         if (event.defaultPrevented) { event.stopPropagation(); return; }
         if (event.key === "Escape" && (editing || reply)) {
           event.preventDefault();
-          if (editing) onCancelEdit(); else onCancelReply();
+          if (!editing) onCancelReply();
+          else if (!busy) onCancelEdit();
         }
         if (event.key === "Enter" && !event.shiftKey) {
           event.preventDefault();
@@ -3085,9 +3113,10 @@ function ConversationPanel({ children, chat, request, busy, sendCooldownSeconds,
           event.currentTarget.closest("form")?.requestSubmit();
         }
       }} data-placeholder={editing ? "Новый текст сообщения…" : kind === "choice" ? "Задайте вопрос…" : "Сообщение…"} />
-      <button className={`send-button ${cooling ? "cooldown" : ""}`} disabled={busy || cooling || (!editing && draft.blocked) || (!text.trim() && (Boolean(editing) || !draft.ids.length))} aria-label={editing ? "Сохранить изменение" : cooling ? `Отправка будет доступна через ${sendCooldownSeconds} с` : "Отправить"} data-tooltip={editing ? "Сохранить" : cooling ? "Слишком быстро" : "Отправить"}>{editing ? <Glyph name="select" /> : cooling ? <span className="send-countdown" aria-hidden="true">{sendCooldownSeconds}</span> : <Glyph name="send" />}</button>
+      <button className={`send-button ${cooling ? "cooldown" : ""}`} disabled={blocked} aria-label={editing ? "Сохранить изменение" : cooling ? `Отправка будет доступна через ${sendCooldownSeconds} с` : "Отправить"} data-tooltip={editing ? "Сохранить" : cooling ? "Слишком быстро" : "Отправить"}>{editing ? <Glyph name="select" /> : cooling ? <span className="send-countdown" aria-hidden="true">{sendCooldownSeconds}</span> : <Glyph name="send" />}</button>
     </div>
-    {!editing ? <AttachmentDrafts draft={draft} disabled={busy} /> : null}
+    <AttachmentDrafts key={editing?.id ?? "compose"} draft={activeDraft} disabled={busy}
+      editing={editing ? { userId: editing.fromUserId, request, limits } : undefined} />
     {!editing && kind === "choice" && <div className="option-fields"><label><span>Вариант 1 <small>{Array.from(left).length}/{LIMITS.option}</small></span><input required value={left} maxLength={LIMITS.option} onChange={(event) => setLeft(event.target.value)} /></label><label><span>Вариант 2 <small>{Array.from(right).length}/{LIMITS.option}</small></span><input required value={right} maxLength={LIMITS.option} onChange={(event) => setRight(event.target.value)} /></label></div>}
   </form>;
 
@@ -3104,7 +3133,7 @@ function ConversationPanel({ children, chat, request, busy, sendCooldownSeconds,
     {children}
     {composer}
     {draggingFiles && canAttach ? <div className="conversation-drop-hint">
-      <span>{draft.files.length >= limits.maxFilesPerMessage ? "Достигнут лимит вложений" : "Отпустите файлы, чтобы прикрепить"}</span>
+      <span>{activeDraft.fileCount >= limits.maxFilesPerMessage ? "Достигнут лимит вложений" : "Отпустите файлы, чтобы прикрепить"}</span>
     </div> : null}
   </section>;
 }

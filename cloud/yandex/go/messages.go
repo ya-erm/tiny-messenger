@@ -119,6 +119,9 @@ func (sv *Service) changes(ctx context.Context, user M, after string, limit int,
 	}))
 }
 func (sv *Service) mutate(ctx context.Context, user, value M, source string) M {
+	return sv.mutateWithFiles(ctx, user, value, source, nil)
+}
+func (sv *Service) mutateWithFiles(ctx context.Context, user, value M, source string, editBody M) M {
 	operation := parseMutation(value)
 	if s(operation, "actorId") != s(user, "id") {
 		fail(403, "mutation_actor_mismatch", "Нельзя изменить данные другого пользователя")
@@ -180,6 +183,22 @@ func (sv *Service) mutate(ctx context.Context, user, value M, source string) M {
 		if status == "rejected" && source == "" {
 			fail(403, "mutation_not_allowed", "Нет прав на изменение сообщения")
 		}
+		if own(editBody, "attachmentReplacements") || own(editBody, "addedAttachmentIds") {
+			if status != "applied" || projection.Deleted || !visible(r.View(s(user, "id"), s(projection.Message, "sentAt"), id)) {
+				fail(409, "message_changed", "Сообщение изменилось")
+			}
+			r.editFiles(projection.Message, editBody, false)
+		}
+		var files A
+		if source != "" || s(operation, "type") != "message.create" {
+			files = r.messageAttachments(id, false)
+		}
+		if source == "" && s(operation, "type") == "message.edit" && s(get(operation, "message"), "text") == "" && len(files) == 0 {
+			fail(422, "invalid_text", "Введите текст или прикрепите файл")
+		}
+		if projection.Deleted && len(files) > 0 && source == "" {
+			r.detachFiles(id)
+		}
 		received := now()
 		receipt := M{"operation": operation, "receivedAt": received}
 		if source != "" {
@@ -202,6 +221,9 @@ func (sv *Service) mutate(ctx context.Context, user, value M, source string) M {
 					r.Put("deleted:"+viewer, id, M{"id": id})
 				} else {
 					view = merge(message, M{"senderName": state["senderName"], "reactions": projection.Reactions})
+					if len(files) > 0 {
+						view["attachments"] = files
+					}
 					if projection.EditedAt != "" {
 						view["editedAt"] = projection.EditedAt
 					}

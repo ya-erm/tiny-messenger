@@ -121,6 +121,32 @@ func attachmentPreview(contentType string) any {
 	return nil
 }
 
+func (r *Rows) messageFiles(id string, grouped bool) []M {
+	field := "messageId"
+	if grouped {
+		field = "groupMessageId"
+	}
+	files := []M{}
+	for _, item := range r.Scan("files-of:"+id, 10) {
+		f := r.file(s(item, "id"))
+		if s(f, "status") == "attached" && s(f, field) == id {
+			files = append(files, f)
+		}
+	}
+	sort.Slice(files, func(i, j int) bool {
+		return s(files[i], "createdAt")+s(files[i], "id") < s(files[j], "createdAt")+s(files[j], "id")
+	})
+	return files
+}
+
+func (r *Rows) messageAttachments(id string, grouped bool) A {
+	attachments := A{}
+	for _, file := range r.messageFiles(id, grouped) {
+		attachments = append(attachments, fileInfo(file))
+	}
+	return attachments
+}
+
 func fileInfo(data M) M {
 	size := data["confirmedSize"]
 	if size == nil {
@@ -157,13 +183,7 @@ func (r *Rows) messageRecord(data M, viewer string, grouped, resolveReply bool) 
 		for _, item := range reactions {
 			rx = append(rx, pick(item, "userId", "emoji"))
 		}
-		attachments := A{}
-		for _, item := range r.Scan("files-of:"+id, 10) {
-			f := r.file(s(item, "id"))
-			if s(f, "status") == "attached" && (s(f, "messageId") == id || s(f, "groupMessageId") == id) {
-				attachments = append(attachments, fileInfo(f))
-			}
-		}
+		attachments := r.messageAttachments(id, grouped)
 		status := "sent"
 		if grouped {
 			groupID := s(data, "groupId")
@@ -310,6 +330,26 @@ func bare(v M) M {
 func (r *Rows) refreshMessage(id string, grouped bool) {
 	table := messageTable(grouped)
 	item := r.state(table, id)
+	if item == nil && !grouped {
+		original := creationMessage(r.Get("states", id))
+		if original == nil {
+			return
+		}
+		files := r.messageAttachments(id, false)
+		for _, viewer := range []string{s(original, "fromUserId"), s(original, "toUserId")} {
+			view := r.View(viewer, s(original, "sentAt"), id)
+			if !visible(view) || encode(list(view, "attachments")) == encode(files) {
+				continue
+			}
+			delete(view, "attachments")
+			if len(files) > 0 {
+				view["attachments"] = files
+			}
+			r.PutView(viewer, view)
+			r.AddFeed(viewer, r.NextSequence(), M{"type": "message", "message": view})
+		}
+		return
+	}
 	if item == nil {
 		return
 	}
@@ -465,7 +505,11 @@ func (r *Rows) apply(input M, local bool) M {
 			grouped := field == "groupMessageId"
 			for _, id := range uniq([]string{s(before, field), s(data, field)}) {
 				if id != "" {
-					r.Put("files-of:"+id, s(data, "id"), M{"id": data["id"]})
+					if id == s(data, field) {
+						r.Put("files-of:"+id, s(data, "id"), M{"id": data["id"]})
+					} else {
+						r.Delete("files-of:"+id, s(data, "id"))
+					}
 					r.dirtyMessage(id, grouped)
 				}
 			}

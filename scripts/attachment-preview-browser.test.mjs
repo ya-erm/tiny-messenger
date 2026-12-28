@@ -17,7 +17,7 @@ const third = { ...file, id: crypto.randomUUID(), originalName: "last.png", size
 const doc = { id: crypto.randomUUID(), originalName: "note.txt", contentType: "text/plain", size: 4, preview: null };
 const snapshot = {
   user, contacts: [{ userId: peer.id, user: peer, createdAt: now, updatedAt: now }],
-  messages: [{ id: crypto.randomUUID(), fromUserId: peer.id, toUserId: user.id, senderName: peer.name,
+  messages: [{ id: crypto.randomUUID(), fromUserId: user.id, toUserId: peer.id, senderName: user.name,
     kind: "text", sentAt: now, text: "", status: "read", reactions: [], attachments: [file, doc, second, third] }],
   groups: [], groupMessages: [], readStates: [], deletedMessageIds: [], hiddenPeerIds: [], syncedAt: now,
 };
@@ -38,6 +38,11 @@ try {
     const preview = Promise.withResolvers();
     const upload = Promise.withResolvers();
     const uploads = [];
+    const canceled = [];
+    const patches = [];
+    let rejectUpload = false;
+    let message = snapshot.messages[0];
+    const replacementUpload = Promise.withResolvers();
     let sent = 0;
     let downloads = 0;
     await page.routeWebSocket(/\/ws$/, () => {});
@@ -47,7 +52,7 @@ try {
       const path = url.pathname;
       const ok = data => route.fulfill({ headers: { "Access-Control-Allow-Origin": origin }, json: { ok: true, data } });
       if (path === "/api/auth/session" || path === "/api/me") return ok({ user });
-      if (path === "/api/sync") return ok(snapshot);
+      if (path === "/api/sync") return ok({ ...snapshot, messages: [message] });
       if (path === "/api/push") return ok({ configured: false, subscriptionCount: 0 });
       if (path === "/api/rtc/config") return ok({ iceServers: [] });
       if (path === "/api/attachments/config") return ok({ limits: { enabled: true, maxFilesPerMessage: 4, maxFileBytes: 52428800 } });
@@ -64,7 +69,32 @@ try {
       if (path === "/api/attachments/uploads") {
         uploads.push(request.postDataJSON());
         await upload.promise;
-        return ok({ attachment: { id: crypto.randomUUID() }, upload: null });
+        if (request.postDataJSON().name === "correct.png") await replacementUpload.promise;
+        return ok({ attachment: { id: request.postDataJSON().clientRequestId }, upload: null });
+      }
+      if (path.startsWith("/api/attachments/uploads/") && request.method() === "DELETE") {
+        canceled.push(path.split("/").at(-1));
+        return ok({});
+      }
+      if (path.endsWith("/complete") && rejectUpload) {
+        rejectUpload = false;
+        return route.fulfill({ status: 409, headers: { "Access-Control-Allow-Origin": origin },
+          json: { ok: false, error: { code: "upload_missing", message: "Ошибка загрузки" } } });
+      }
+      if (path === "/api/messages/" + message.id && request.method() === "PATCH") {
+        const patch = request.postDataJSON();
+        patches.push(patch);
+        if (patches.length === 1) return route.fulfill({ status: 409, headers: { "Access-Control-Allow-Origin": origin }, json: { ok: false, error: { code: "attachment_changed", message: "Ошибка сохранения" } } });
+        const uploaded = id => {
+          const { name, size, contentType } = uploads.find(item => item.clientRequestId === id);
+          return { id, originalName: name, size, contentType, preview: contentType === "image/png" ? "image" : null };
+        };
+        const kept = message.attachments.flatMap(original => {
+          const id = patch.attachmentReplacements[original.id];
+          return id === null ? [] : [id ? uploaded(id) : original];
+        });
+        message = { ...message, text: patch.text, editedAt: new Date().toISOString(), attachments: [...kept, ...patch.addedAttachmentIds.map(uploaded)] };
+        return ok({ message });
       }
       if (["/api/messages", "/api/mutations"].includes(path) && request.method() === "POST") sent++;
       if (path.startsWith("/api/")) return ok({});
@@ -191,6 +221,112 @@ try {
     assert.equal(await previews.count(), 1);
     assert.equal(await editor.innerText(), "Черновик");
     assert.equal(uploads.length, 3);
+    const edit = async () => {
+      const trigger = page.locator(".message-reaction-trigger");
+      await trigger.scrollIntoViewIfNeeded();
+      await trigger.hover();
+      await trigger.click();
+      await page.getByRole("menuitem", { name: "Изменить" }).click();
+      await page.getByRole("button", { name: "Сохранить изменение" }).waitFor();
+    };
+    const replace = async (name, next) => {
+      const chooser = page.waitForEvent("filechooser");
+      await page.getByRole("button", { name: "Заменить " + name }).click();
+      await (await chooser).setFiles(next);
+    };
+    const save = page.getByRole("button", { name: "Сохранить изменение" });
+    const ready = page.locator('.attachment-draft[data-state="ready"]');
+    const positions = () => page.locator(".composer-line, .send-button, .attachment-draft, .attachment-replace, .attachment-remove").evaluateAll(elements =>
+      elements.map(element => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return [x, y, width, height];
+      }));
+    const documentFile = { name: "correct.txt", mimeType: "text/plain", buffer: Buffer.from("updated") };
+    const discarded = [uploads.find(item => item.name === "drop.webp").clientRequestId];
+    await edit();
+    await replace("note.txt", documentFile);
+    await ready.waitFor();
+    discarded.push(uploads.at(-1).clientRequestId);
+    await page.getByRole("button", { name: "Отменить замену note.txt" }).click();
+    await ready.waitFor({ state: "detached" });
+    await replace("note.txt", documentFile);
+    await ready.waitFor();
+    discarded.push(uploads.at(-1).clientRequestId);
+    await page.getByRole("button", { name: "Отменить изменение" }).click();
+    await page.locator(".attachment-draft").filter({ hasText: "Готов к отправке" }).nth(1).waitFor();
+    assert.equal(await editor.innerText(), "Черновик");
+    assert.equal(patches.length, 0);
+    await edit();
+    const toolSize = async button => {
+      const { width, height } = await button.boundingBox();
+      return [width, height];
+    };
+    const attachSize = await toolSize(page.getByRole("button", { name: "Прикрепить", exact: true }));
+    for (const name of ["Заменить photo.png", "Убрать photo.png"]) {
+      const button = page.getByRole("button", { name });
+      assert.deepEqual(await toolSize(button), attachSize, name);
+      assert.ok(await button.locator("svg").isVisible(), name);
+    }
+    const beforeUpload = await positions();
+    await replace("photo.png", { name: "correct.png", mimeType: "image/png", buffer: small });
+    await page.getByRole("progressbar", { name: "Загрузка correct.png" }).waitFor();
+    assert.deepEqual(await positions(), beforeUpload, "upload moved the composer");
+    assert.equal(await save.isDisabled(), true);
+    replacementUpload.resolve();
+    await ready.waitFor();
+    assert.deepEqual(await positions(), beforeUpload, "completion moved the composer");
+    assert.deepEqual(await ready.locator(".attachment-copy > *").allTextContents(), ["correct.png", `${(small.length / 1024).toFixed(1)} Кб`]);
+    const newPicture = uploads.at(-1).clientRequestId;
+    rejectUpload = true;
+    await replace("note.txt", documentFile);
+    const retry = page.getByRole("button", { name: "Повторить" });
+    await retry.waitFor();
+    assert.equal(await save.isDisabled(), true);
+    await retry.click();
+    await ready.nth(1).waitFor();
+    const newDocument = uploads.at(-1).clientRequestId;
+    assert.deepEqual(await ready.nth(1).locator(".attachment-copy > *").allTextContents(), ["correct.txt", "7 Б"]);
+    if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: process.env.SCREENSHOT_DIR + "/replace-" + viewport.width + ".png" });
+    await save.click();
+    await page.getByText("Ошибка сохранения").waitFor();
+    assert.equal(await ready.count(), 2);
+    await save.click();
+    await page.locator(".message-row").getByText("correct.txt").waitFor();
+    await page.locator(".message-row").getByText("correct.png").waitFor();
+    assert.equal(await page.locator(".message-row").count(), 1);
+    assert.equal(await editor.innerText(), "Черновик");
+    assert.deepEqual(patches[0], { text: "", attachmentReplacements: { [file.id]: newPicture, [doc.id]: newDocument }, addedAttachmentIds: [] });
+    assert.deepEqual(patches[0], patches[1]);
+    assert.deepEqual(new Set(canceled), new Set(discarded));
+    await edit();
+    const attach = page.getByRole("button", { name: "Прикрепить", exact: true });
+    await attach.click();
+    assert.equal(await page.getByRole("menuitem", { name: /Фото или видео/ }).isDisabled(), true);
+    assert.equal(await page.getByRole("menuitem", { name: /Опрос/ }).count(), 0);
+    await attach.click();
+    const remove = name => page.getByRole("button", { name: "Убрать " + name, exact: true }).click();
+    for (const name of ["correct.png", "correct.txt", "next.png", "last.png"]) await remove(name);
+    assert.equal(await save.isDisabled(), true);
+    await page.getByRole("button", { name: "Вернуть вложение" }).click();
+    assert.equal(await save.isEnabled(), true);
+    await remove("last.png");
+    await editor.fill("Только текст");
+    await save.click();
+    await page.locator(".message-row").getByText("Только текст").waitFor();
+    assert.equal(message.attachments.length, 0);
+    await edit();
+    await editor.fill("");
+    assert.equal(await save.isDisabled(), true);
+    await attach.click();
+    const picker = page.waitForEvent("filechooser");
+    await page.getByRole("menuitem", { name: /Файл/ }).click();
+    await (await picker).setFiles([{ name: "new.png", mimeType: "image/png", buffer: small }, documentFile]);
+    await ready.nth(1).waitFor();
+    await save.click();
+    await page.locator(".message-row").getByText("new.png").waitFor();
+    assert.equal(message.text, "");
+    assert.deepEqual(message.attachments.map(item => item.originalName), ["new.png", "correct.txt"]);
+    assert.equal(await page.locator(".message-row").count(), 1);
     assert.equal(sent, 0);
     assert.deepEqual(errors, []);
     await context.close();

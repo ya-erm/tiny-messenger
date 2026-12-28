@@ -223,7 +223,11 @@ func (sv *Service) route(ctx context.Context, user, body M, path, method string,
 			operation["type"] = "message.edit"
 			operation["message"] = M{"id": id, "fromUserId": message["fromUserId"], "toUserId": message["toUserId"], "kind": "text", "text": body["text"], "sentAt": message["sentAt"]}
 		}
-		sv.mutate(ctx, user, operation, "")
+		if method == "PATCH" {
+			sv.mutateWithFiles(ctx, user, operation, "", body)
+		} else {
+			sv.mutate(ctx, user, operation, "")
+		}
 		if method == "DELETE" {
 			return M{"deleted": true, "id": id, "scope": body["scope"]}, 200
 		}

@@ -8,18 +8,22 @@ import { prepareAttachment, type AttachmentMode } from "@/lib/prepare-attachment
 
 export type AttachmentRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
 type Upload = { url: string; headers: Record<string, string>; expiresAt: string };
-type DraftFile = { localId: string; file: File; requestId: string; id?: string; uploaded?: boolean; progress: number; state: "preparing" | "uploading" | "ready" | "error"; error?: string; preparationNote?: string; originalSize?: number };
+type DraftFile = { localId: string; file: File; requestId: string; replaces?: string; id?: string; uploaded?: boolean; progress: number; state: "preparing" | "uploading" | "ready" | "error"; error?: string; preparationNote?: string; originalSize?: number };
 type Job = { item: DraftFile; original: File; mode: AttachmentMode; prepared?: boolean; thumbnails?:boolean; thumbnail?:Blob; canceled: boolean; preparation: AbortController; xhr?: XMLHttpRequest };
 
-export function useAttachmentDraft(chat: { kind: "peer" | "group"; id: string }, request: AttachmentRequest) {
+export function useAttachmentDraft(chat: { kind: "peer" | "group"; id: string }, request: AttachmentRequest, editing?: { id: string; attachments?: AttachmentInfo[] } | null) {
   const [files, setFiles] = useState<DraftFile[]>([]);
+  const [removed, setRemoved] = useState<string[]>([]);
+  const originals = (editing?.attachments ?? []).filter(file => !removed.includes(file.id));
+  const fileCount = originals.length + files.filter(item => !item.replaces).length;
   const [selectionError, setSelectionError] = useState("");
   const jobs = useRef(new Map<string, Job>());
   const preparationQueue = useRef<Promise<void>>(Promise.resolve());
-  const scope = `${chat.kind}:${chat.id}`;
+  const scope = `${chat.kind}:${chat.id}:${editing?.id ?? ""}`;
   useEffect(() => {
     const current = jobs.current;
     setFiles([]);
+    setRemoved([]);
     setSelectionError("");
     return () => {
       for (const job of current.values()) {
@@ -88,21 +92,23 @@ export function useAttachmentDraft(chat: { kind: "peer" | "group"; id: string },
     } catch (error) { update(job, { state: "error", error: (error as Error).message }); }
     finally { job.xhr = undefined; }
   }
-  function add(selected: File[], maximum: number, mode: AttachmentMode = "file", thumbnails=false) {
-    const free = Math.max(0, maximum - jobs.current.size);
-    for (const file of selected.slice(0, free)) {
-      const item: DraftFile = { localId: crypto.randomUUID(), requestId: crypto.randomUUID(), file, progress: 0, state: "preparing" };
-      const job: Job = { item, original: file, mode, thumbnails, canceled: false, preparation: new AbortController() };
+  function select(selected: File[], limits: AttachmentLimits, mode: AttachmentMode = "file", replaces?: string) {
+    if (!limits.enabled || !selected.length) return;
+    if (selected.some((file) => file.size > limits.maxFileBytes)) { setSelectionError(`Файл превышает ${formatFileSize(limits.maxFileBytes)}`); return; }
+    if (replaces) {
+      const previous = files.find(item => item.replaces === replaces);
+      if (previous) remove(previous.localId);
+    }
+    const additions = Array.from(jobs.current.values()).filter(job => !job.item.replaces).length;
+    if (!replaces && selected.length + additions + originals.length > limits.maxFilesPerMessage) { setSelectionError(`Можно прикрепить до ${limits.maxFilesPerMessage} файлов`); return; }
+    setSelectionError("");
+    for (const file of selected) {
+      const item: DraftFile = { localId: crypto.randomUUID(), requestId: crypto.randomUUID(), replaces, file, progress: 0, state: "preparing" };
+      const job: Job = { item, original: file, mode, thumbnails: limits.thumbnails, canceled: false, preparation: new AbortController() };
       jobs.current.set(item.localId, job);
       setFiles((old) => [...old, item]);
       void run(job);
     }
-  }
-  function select(selected: File[], limits: AttachmentLimits, mode: AttachmentMode = "file") {
-    if (!limits.enabled || !selected.length) return;
-    if (selected.some((file) => file.size > limits.maxFileBytes)) { setSelectionError(`Файл превышает ${formatFileSize(limits.maxFileBytes)}`); return; }
-    if (selected.length + jobs.current.size > limits.maxFilesPerMessage) { setSelectionError(`Можно прикрепить до ${limits.maxFilesPerMessage} файлов`); return; }
-    setSelectionError(""); add(selected, limits.maxFilesPerMessage, mode, !!limits.thumbnails);
   }
   function remove(localId: string) {
     const job = jobs.current.get(localId);
@@ -127,8 +133,23 @@ export function useAttachmentDraft(chat: { kind: "peer" | "group"; id: string },
     if (job.canceled) return;
     void run(job);
   }
-  function clearSent() { jobs.current.clear(); setFiles([]); setSelectionError(""); }
-  return { files, select, selectionError, remove, retry, clearSent, ids: files.filter((item) => item.state === "ready" && item.id).map((item) => item.id!), blocked: files.some((item) => item.state !== "ready") };
+  function clearSent() {
+    // A save can finish after switching chats or opening another editor.
+    const sent = new Set(files.map(item => item.localId));
+    for (const id of sent) jobs.current.delete(id);
+    setFiles(current => current.filter(item => !sent.has(item.localId)));
+    setSelectionError("");
+  }
+  function removeOriginal(id: string) {
+    setRemoved(old => [...old, id]);
+    setSelectionError("");
+  }
+  function restoreLast() {
+    setRemoved(old => old.slice(0, -1));
+    setSelectionError("");
+  }
+  return { files, originals, removed, removeOriginal, restoreLast, fileCount, select, selectionError, remove, retry, clearSent,
+    ids: files.filter((item) => item.state === "ready" && item.id).map((item) => item.id!), blocked: files.some((item) => item.state !== "ready") };
 }
 
 type GalleryNavigation = { index: number; count: number; select: (index: number) => void };
@@ -237,22 +258,103 @@ function DraftViewer({ file, navigation, onClose }: { file: File; navigation: Ga
     navigation={navigation} onError={onError} onClose={onClose} />;
 }
 
-export function AttachmentDrafts({ draft, disabled }: { draft: ReturnType<typeof useAttachmentDraft>; disabled: boolean }) {
+function OriginalThumbnail({ file, userId, request }: { file: AttachmentInfo; userId: string; request: AttachmentRequest }) {
+  const [src, setSrc] = useState("");
+  useEffect(() => {
+    let active = true;
+    let release: (() => void) | undefined;
+    void imageSource(userId, file, request, true).then(result => {
+      if (!active) return result.release();
+      release = result.release;
+      setSrc(result.url);
+    }).catch(() => {});
+    return () => { active = false; release?.(); };
+  }, [file, userId, request]);
+  return <span className="attachment-thumbnail">{src ? <img src={src} alt="" referrerPolicy="no-referrer" /> : "▧"}</span>;
+}
+
+type EditingFiles = { userId: string; request: AttachmentRequest; limits: AttachmentLimits | null };
+
+function draftDetails(item: DraftFile, editing: boolean) {
+  if (item.state === "preparing") return "Подготовка…";
+  if (item.state === "error") return item.error;
+  if (item.state === "uploading") return item.progress === 100 ? "Проверка…" : `Загрузка ${item.progress}%`;
+  const size = formatFileSize(item.file.size);
+  if (editing) return size;
+  return `${item.originalSize ? formatFileSize(item.originalSize) + " → " : ""}${size} · Готов к отправке`;
+}
+
+export function AttachmentDrafts({ draft, disabled, editing }: { draft: ReturnType<typeof useAttachmentDraft>; disabled: boolean; editing?: EditingFiles }) {
   const [openId, setOpenId] = useState<string | null>(null);
-  if (!draft.files.length && !draft.selectionError) return null;
-  const photos = draft.files.filter(item => attachmentPreview(item.file.type) === "image");
+  const list = useRef<HTMLDivElement>(null);
+  const additions = draft.files.filter(item => !item.replaces);
+  const latest = additions.at(-1)?.localId;
+  useLayoutEffect(() => {
+    if (list.current && draft.selectionError) list.current.scrollTop = 0;
+    else if (list.current && latest) list.current.scrollTop = list.current.scrollHeight;
+  }, [latest, draft.selectionError]);
+  if (!draft.fileCount && !draft.selectionError) return null;
+  const rows: { original?: AttachmentInfo; item?: DraftFile }[] = [
+    ...draft.originals.map(original => ({ original, item: draft.files.find(item => item.replaces === original.id) })),
+    ...additions.map(item => ({ item })),
+  ];
+  const photos = rows.flatMap(({ item }) => item && attachmentPreview(item.file.type) === "image" ? [item] : []);
   const index = photos.findIndex(item => item.localId === openId);
-  return <div className="attachment-drafts">
+  return <div className="attachment-drafts" ref={list}>
     {draft.selectionError ? <p className="attachment-error" role="alert">{draft.selectionError}</p> : null}
-    {draft.files.map((item) => <div className="attachment-draft" key={item.localId}>
-      {attachmentPreview(item.file.type) === "image" ? <DraftImage file={item.file} onOpen={() => setOpenId(item.localId)} /> : null}
-      <div className="attachment-copy"><strong data-tooltip={item.file.name}>{item.file.name}</strong><small>{item.originalSize ? `${formatFileSize(item.originalSize)} → ` : ""}{formatFileSize(item.file.size)} · {item.state === "preparing" ? "Подготавливаем файл…" : item.state === "ready" ? "Готов к отправке" : item.state === "error" ? item.error : item.progress === 100 ? "Проверяем файл…" : `Загрузка ${item.progress}%`}</small>{item.preparationNote ? <small>{item.preparationNote}</small> : null}{item.state === "uploading" ? <progress value={item.progress} max={100} aria-label={`Загрузка ${item.file.name}`} /> : null}</div>
-      {item.state === "error" ? <button type="button" disabled={disabled} onClick={() => void draft.retry(item.localId)}>Повторить</button> : null}
-      <button type="button" disabled={disabled} onClick={() => draft.remove(item.localId)} aria-label={`Убрать ${item.file.name}`}>×</button>
+    {rows.map(({ original, item }) => <div className="attachment-draft" data-state={item?.state} key={original?.id ?? item?.localId}>
+      {item ? <>
+        {attachmentPreview(item.file.type) === "image" ? <DraftImage file={item.file} onOpen={() => setOpenId(item.localId)} /> : null}
+        <div className="attachment-copy">
+          <strong data-tooltip={item.file.name}>{item.file.name}</strong>
+          <small aria-live="polite">{draftDetails(item, Boolean(editing))}</small>
+          {!original && item.preparationNote ? <small>{item.preparationNote}</small> : null}
+          {item.state === "uploading" ? <progress value={item.progress} max={100} aria-label={`Загрузка ${item.file.name}`} /> : null}
+        </div>
+      </> : original && editing ? <>
+        {original.preview === "image" ? <OriginalThumbnail file={original} userId={editing.userId} request={editing.request} /> : null}
+        <div className="attachment-copy"><strong data-tooltip={original.originalName}>{original.originalName}</strong><small>{formatFileSize(original.size)}</small></div>
+      </> : null}
+      {item?.state === "error" ? <button type="button" disabled={disabled} onClick={() => void draft.retry(item.localId)}>Повторить</button> : null}
+      <div className="composer-tools">
+        {item?.state !== "error" && original && editing ? <ReplaceButton file={original} disabled={disabled || !editing.limits?.enabled}
+          onSelect={file => { if (editing.limits) draft.select([file], editing.limits, "file", original.id); }} /> : null}
+        {item ? <AttachmentAction icon="remove" disabled={disabled} onClick={() => draft.remove(item.localId)}
+          label={original ? "Отменить замену" : "Убрать"} fileName={original?.originalName ?? item.file.name} />
+          : original ? <AttachmentAction icon="remove" disabled={disabled} onClick={() => draft.removeOriginal(original.id)}
+            label="Убрать" fileName={original.originalName} /> : null}
+      </div>
     </div>)}
     {index >= 0 ? <DraftViewer file={photos[index].file} onClose={() => setOpenId(null)}
       navigation={{ index, count: photos.length, select: next => setOpenId(photos[next].localId) }} /> : null}
   </div>;
+}
+
+function AttachmentAction({ icon, label, fileName, disabled, onClick }: {
+  icon: "replace" | "remove";
+  label: string;
+  fileName: string;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return <button type="button" className={`composer-tool attachment-${icon}`} disabled={disabled} onClick={onClick}
+    title={label} aria-label={`${label} ${fileName}`}>
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d={icon === "replace" ? "M5 9h14l-4-4M19 15H5l4 4" : "M6 6l12 12M18 6 6 18"} />
+    </svg>
+  </button>;
+}
+
+function ReplaceButton({ file, disabled, onSelect }: { file: AttachmentInfo; disabled: boolean; onSelect: (file: File) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return <>
+    <input type="file" hidden ref={input} disabled={disabled} onChange={event => {
+      const selected = event.target.files?.[0];
+      if (selected) onSelect(selected);
+      event.target.value = "";
+    }} />
+    <AttachmentAction icon="replace" label="Заменить" fileName={file.originalName} disabled={disabled} onClick={() => input.current?.click()} />
+  </>;
 }
 
 export function AttachmentCard({ file, attachments, request, disabled, meta, userId }: {

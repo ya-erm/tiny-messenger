@@ -218,7 +218,16 @@ func (sv *Service) fileLink(ctx context.Context, actor M, id string, preview, th
 			fail(404, "attachment_not_found", "Файл недоступен")
 		}
 		message := r.row(messageTable(grouped), messageID)
-		r.messageRecord(message, s(actor, "id"), grouped, true)
+		if message == nil && !grouped {
+			original := creationMessage(r.Get("states", messageID))
+			viewer := s(actor, "id")
+			if original == nil || viewer != s(original, "fromUserId") && viewer != s(original, "toUserId") || !visible(r.View(viewer, s(original, "sentAt"), messageID)) {
+				fail(404, "attachment_not_found", "Файл недоступен")
+			}
+			message = original
+		} else {
+			r.messageRecord(message, s(actor, "id"), grouped, true)
+		}
 		if !grouped {
 			peer := s(message, "fromUserId")
 			if peer == s(actor, "id") {

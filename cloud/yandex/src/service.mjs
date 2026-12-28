@@ -116,7 +116,7 @@ export function createService(database, installationId = "yandex-1",options={}) 
         return { user: publicUser(user), installationId, cursor: cursor(changes.at(-1)?.sequence || sequence), changes, hasMore };
       }, { readOnly: true });
     },
-    async mutate(user, value, sourceId) {
+    async mutate(user, value, sourceId, editBody) {
       const operation = parse(value);
       if (operation.actorId !== user.id) throw new HttpError(403, "mutation_actor_mismatch", "Нельзя изменить данные другого пользователя");
       const messageId = mutationMessageId(operation);
@@ -146,6 +146,15 @@ export function createService(database, installationId = "yandex-1",options={}) 
         const projection = reduceMessageOperations(operations);
         const status = projection.statuses.get(operation.operationId);
         if (status === "rejected" && !sourceId) throw new HttpError(403, "mutation_not_allowed", "Нет прав на изменение сообщения");
+        if (editBody && (editBody.attachmentReplacements !== undefined || editBody.addedAttachmentIds !== undefined)) {
+          if (status !== "applied" || projection.deleted || !await service.rows.nativeView(tx, messageId, user.id))
+            throw new HttpError(409, "message_changed", "Сообщение изменилось");
+          await service.rows.editFiles(tx, user, projection.message, false, editBody);
+        }
+        const files = operation.type === "message.create" && !sourceId ? [] : await service.rows.messageFiles(tx, messageId, false);
+        if (!sourceId && operation.type === "message.edit" && !operation.message.text && !files.length)
+          throw new HttpError(422, "invalid_text", "Введите текст или прикрепите файл");
+        if (projection.deleted && files.length && !sourceId) await service.rows.detachFiles(tx, messageId);
         const receivedAt = new Date().toISOString();
         await tx.put("operations", operation.operationId, { operation, receivedAt, ...(sourceId ? { sourceId } : {}) });
         if (!sourceId) await appendReplication(tx, "operation:" + operation.operationId, { type: "mutation", operation });
@@ -157,6 +166,7 @@ export function createService(database, installationId = "yandex-1",options={}) 
             const message = hidden ? { id: messageId, sentAt: projection.message.sentAt,
               fromUserId: projection.message.fromUserId, toUserId: projection.message.toUserId, deleted: true }
               : await withReceipt(tx, { ...projection.message, senderName: state.senderName,
+                ...(files.length ? { attachments: files.map(service.rows.fileInfo) } : {}),
                 ...(projection.editedAt ? { editedAt: projection.editedAt } : {}), reactions: projection.reactions });
             if (hidden) await tx.put("deleted:" + viewer, messageId, { id: messageId });
             await tx.putView(viewer, message);

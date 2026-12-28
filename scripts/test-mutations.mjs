@@ -1,5 +1,5 @@
 // Always migrate a disposable database. Never inherit the production DB URL.
-import { mkdtempSync, rmSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,8 @@ function run(args) {
   if (child.status !== 0) throw Error(`Mutation checks failed (exit ${child.status})`);
 }
 try {
+  // Some Prisma schema engines require an existing SQLite file.
+  closeSync(openSync(path.join(directory, "messenger.db"), "wx"));
   run(["node_modules/prisma/build/index.js", "migrate", "deploy"]);
   const register = `import { register } from 'node:module'; register(${JSON.stringify(new URL("./tasks-test-loader.mjs", import.meta.url).href)});`;
   const loader = ["--conditions=react-server", "--import", `data:text/javascript,${encodeURIComponent(register)}`];

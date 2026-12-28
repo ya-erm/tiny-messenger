@@ -187,7 +187,7 @@ export function createHandler(serviceProvider = getService, configuration = proc
           const operation = action === "reaction" ? { ...base, type: "reaction.set", reaction: { messageId: id, userId: user.id, emoji: body.emoji } }
             : method === "DELETE" ? { ...base, type: "message.delete", deletion: { messageId: id, scope: body.scope } }
             : { ...base, type: "message.edit", message: { id, fromUserId: message.fromUserId, toUserId: message.toUserId, kind: "text", text: body.text, sentAt: message.sentAt } };
-          await service.mutate(user, operation);
+          await service.mutate(user, operation, undefined, method === "PATCH" ? body : undefined);
           data = method === "DELETE" ? { deleted: true, id, scope: body.scope }
             : action === "reaction" ? { reactions: (await service.message(user, id)).reactions } : { message: await service.message(user, id) };
         }

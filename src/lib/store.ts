@@ -37,7 +37,7 @@ export function toUserRecord(row: User): UserRecord {
 }
 
 export const messageInclude = {
-  attachments: { orderBy: { createdAt: "asc" } },
+  attachments: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
   options: { orderBy: { position: "asc" } },
   reactions: { select: { userId: true, emoji: true }, orderBy: { userId: "asc" } },
 } satisfies Prisma.MessageInclude;
@@ -97,7 +97,7 @@ export function toGroupRecord(row: GroupRow): GroupRecord {
 }
 
 export const groupMessageInclude = {
-  attachments: { orderBy: { createdAt: "asc" } },
+  attachments: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
   reactions: { select: { userId: true, emoji: true }, orderBy: { userId: "asc" } },
 } satisfies Prisma.GroupMessageInclude;
 

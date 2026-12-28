@@ -1,7 +1,7 @@
 import { withReplies } from "@/lib/message-replies";
 import { ApiError, ok, readJson, route } from "@/lib/api";
 import { authenticate } from "@/lib/auth";
-import { LIMITS } from "@/lib/constants";
+import { editMessageContent } from "@/lib/attachments";
 import { read, write } from "@/lib/db";
 import { canEditGroupMessage, publicGroup, publicGroupMessage } from "@/lib/domain";
 import { assertRateLimit } from "@/lib/rate-limit";
@@ -15,7 +15,7 @@ import {
   toGroupRecord,
   visibleTo,
 } from "@/lib/store";
-import { cleanMessageText, isUuid, validLength } from "@/lib/validation";
+import { isUuid } from "@/lib/validation";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -42,7 +42,7 @@ async function findAccessible(tx: Prisma.TransactionClient, id: string, userId: 
     include: { ...groupMessageInclude, group: { include: groupInclude } },
   });
   if (!row) throw new ApiError(404, "message_not_found", "Сообщение не найдено");
-  return { message: toGroupMessageRecord(row), group: toGroupRecord(row.group) };
+  return { message: row, group: toGroupRecord(row.group) };
 }
 
 export const PATCH = route<Context>(async (request, { params }) => {
@@ -51,25 +51,22 @@ export const PATCH = route<Context>(async (request, { params }) => {
   const { id } = await params;
   if (!isUuid(id)) throw new ApiError(400, "invalid_message_id", "Некорректный UUID сообщения");
   const body = await readJson(request);
-  const text = cleanMessageText(body.text);
-  if (!validLength(text, 1, LIMITS.message)) {
-    throw new ApiError(422, "invalid_text", "Сообщение не должно быть пустым");
-  }
 
   const message = await write(async (tx) => {
     const { message: found, group } = await findAccessible(tx, id, authenticated.id);
-    if (!canEditGroupMessage(authenticated, found)) {
+    if (!canEditGroupMessage(authenticated, toGroupMessageRecord(found))) {
       throw new ApiError(403, "message_not_editable", "Можно менять только свои сообщения");
     }
-    const row = found.text !== text
-      ? toGroupMessageRecord(await tx.groupMessage.update({
+    const { text, changed } = await editMessageContent(tx, authenticated.id, { kind: "group", id: group.id }, found, body);
+    const row = changed
+      ? await tx.groupMessage.update({
         where: { id },
         data: { text, editedAt: new Date().toISOString() },
         include: groupMessageInclude,
-      }))
+      })
       : found;
     const readStates = await readStatesForChat(tx, group.id);
-    return publicGroupMessage(row, group, readStates);
+    return publicGroupMessage(toGroupMessageRecord(row), group, readStates);
   });
 
   return ok({ message: (await read((db) => withReplies(db, authenticated.id, [message])))[0] });
