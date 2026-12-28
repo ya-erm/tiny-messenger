@@ -2477,7 +2477,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                           setFocusedNotification({ chat: chatKey(selectedEntry.ref), id, nonce, quote });
                         } else setPendingNotification({ messageId: id, accountId: user.id, chat: selectedEntry.ref, nonce, quote });
                       }} />}
-                      {localSend ? message.attachments?.map(file => <div className="message-pending-file" key={file.id}>{file.originalName}</div>) : message.attachments?.map((file) => <AttachmentCard userId={user.id} key={file.id} file={file} request={request} disabled={selectionMode} meta={file.id === imageMetaId ? messageMeta : undefined} />)}
+                      {localSend ? message.attachments?.map(file => <div className="message-pending-file" key={file.id}>{file.originalName}</div>) : message.attachments?.map((file, _, attachments) => <AttachmentCard userId={user.id} key={file.id} file={file} attachments={attachments} request={request} disabled={selectionMode} meta={file.id === imageMetaId ? messageMeta : undefined} />)}
                       {message.text || !imageMetaId ? <p data-quotable={!localSend && !selectionMode ? "" : undefined}><MessageText text={message.text} disabled={selectionMode} />{plainText && !imageMetaId ? messageMeta : null}</p> : null}
                       {direct ? <QuestionOptions message={direct} outgoing={outgoing} selectionMode={selectionMode} onAnswer={answer} /> : null}
                       {!plainText && !imageMetaId ? <footer>{metadata}</footer> : null}

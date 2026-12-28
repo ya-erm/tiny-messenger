@@ -131,20 +131,29 @@ export function useAttachmentDraft(chat: { kind: "peer" | "group"; id: string },
   return { files, select, selectionError, remove, retry, clearSent, ids: files.filter((item) => item.state === "ready" && item.id).map((item) => item.id!), blocked: files.some((item) => item.state !== "ready") };
 }
 
-function AttachmentViewer({ name, src, thumbnail, error, onError, onClose, children }: {
+type GalleryNavigation = { index: number; count: number; select: (index: number) => void };
+
+function AttachmentViewer({ name, src, thumbnail, error, onError, onClose, navigation, children }: {
   name: string;
   src: string;
   thumbnail?: string;
   error?: string;
   onError: () => void;
   onClose: () => void;
+  navigation?: GalleryNavigation;
   children?: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const swipe = useRef<Pick<React.Touch, "identifier" | "clientX" | "clientY"> | null>(null);
+  const gallery = navigation && navigation.index >= 0 && navigation.count > 1 ? navigation : null;
   const [decoded, setDecoded] = useState("");
   const ready = !!src && decoded === src;
   const loading = !children && !ready && !error;
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
+
+  function move(step: number) {
+    if (gallery) gallery.select((gallery.index + step + gallery.count) % gallery.count);
+  }
 
   async function reveal(image: HTMLImageElement) {
     // Keep the thumbnail visible until the full image is ready to paint.
@@ -154,26 +163,57 @@ function AttachmentViewer({ name, src, thumbnail, error, onError, onClose, child
 
   return <dialog ref={dialog} className={children ? "attachment-viewer" : "attachment-viewer image-viewer"}
     aria-label={name} aria-busy={loading} onClose={onClose}
+    onKeyDown={(event) => {
+      if (!gallery || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      event.stopPropagation();
+      move(event.key === "ArrowLeft" ? -1 : 1);
+    }}
     onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
     <div className="attachment-viewer-bar">
       <strong>{name}</strong>
       <button type="button" onClick={() => dialog.current?.close()} aria-label="Закрыть предпросмотр">×</button>
     </div>
-    {children ?? <div className="image-viewer-stage">
+    {children ?? <div className="image-viewer-stage" data-gallery={gallery ? "" : undefined}
+      onTouchStart={(event) => {
+        swipe.current = null;
+        if (!gallery || event.touches.length !== 1 || (window.visualViewport?.scale ?? 1) > 1.05) return;
+        const { identifier, clientX, clientY } = event.touches[0];
+        swipe.current = { identifier, clientX, clientY };
+      }}
+      onTouchCancel={() => { swipe.current = null; }}
+      onTouchEnd={(event) => {
+        const start = swipe.current;
+        swipe.current = null;
+        if (!start || event.touches.length) return;
+        const end = event.changedTouches[0];
+        if (!end || start.identifier !== end.identifier) return;
+        const dx = end.clientX - start.clientX;
+        if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(end.clientY - start.clientY) * 1.5) move(dx < 0 ? 1 : -1);
+      }}>
       {!ready && thumbnail && thumbnail !== src ? <img className="image-viewer-placeholder" src={thumbnail} alt="" referrerPolicy="no-referrer" /> : null}
       {src ? <img key={src} src={src} alt={name} referrerPolicy="no-referrer" style={{ opacity: ready ? 1 : 0 }}
         onLoad={(event) => void reveal(event.currentTarget)} onError={onError} /> : null}
       {loading ? <span className="image-viewer-spinner" role="status" aria-label="Загрузка изображения" /> : null}
+      {gallery ? <>
+        <button type="button" className="gallery-arrow gallery-prev" aria-label="Предыдущее фото" onClick={() => move(-1)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+        </button>
+        <button type="button" className="gallery-arrow gallery-next" aria-label="Следующее фото" onClick={() => move(1)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+        </button>
+        <span className="gallery-count" aria-live="polite" aria-atomic="true">{gallery.index + 1} из {gallery.count}</span>
+      </> : null}
     </div>}
     {error ? <div className="attachment-viewer-error" role="alert">{error}</div> : null}
   </dialog>;
 }
 
-function DraftImage({ file }: { file: File }) {
+function useDraftImage(file: File) {
   const [src, setSrc] = useState("");
-  const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Preparation may replace the original with a compressed file while the viewer is open.
     const url = URL.createObjectURL(file);
     setSrc(url);
@@ -181,30 +221,48 @@ function DraftImage({ file }: { file: File }) {
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
-  if (!src) return null;
-  return <>
-    <button type="button" className="attachment-thumbnail" aria-label={`Открыть ${file.name}`} onClick={() => setOpen(true)}>
-      {failed ? <span aria-hidden="true">▧</span> : <img src={src} alt="" onError={() => setFailed(true)} />}
-    </button>
-    {open ? <AttachmentViewer name={file.name} src={src} error={failed ? "Не удалось открыть изображение." : ""}
-      onError={() => setFailed(true)} onClose={() => setOpen(false)} /> : null}
-  </>;
+  return { src, failed, onError: () => setFailed(true) };
+}
+
+function DraftImage({ file, onOpen }: { file: File; onOpen: () => void }) {
+  const { src, failed, onError } = useDraftImage(file);
+  return <button type="button" className="attachment-thumbnail" aria-label={`Открыть ${file.name}`} onClick={onOpen}>
+    {failed ? <span aria-hidden="true">▧</span> : src ? <img src={src} alt="" onError={onError} /> : null}
+  </button>;
+}
+
+function DraftViewer({ file, navigation, onClose }: { file: File; navigation: GalleryNavigation; onClose: () => void }) {
+  const { src, failed, onError } = useDraftImage(file);
+  return <AttachmentViewer name={file.name} src={src} error={failed ? "Не удалось открыть изображение." : ""}
+    navigation={navigation} onError={onError} onClose={onClose} />;
 }
 
 export function AttachmentDrafts({ draft, disabled }: { draft: ReturnType<typeof useAttachmentDraft>; disabled: boolean }) {
+  const [openId, setOpenId] = useState<string | null>(null);
   if (!draft.files.length && !draft.selectionError) return null;
+  const photos = draft.files.filter(item => attachmentPreview(item.file.type) === "image");
+  const index = photos.findIndex(item => item.localId === openId);
   return <div className="attachment-drafts">
     {draft.selectionError ? <p className="attachment-error" role="alert">{draft.selectionError}</p> : null}
     {draft.files.map((item) => <div className="attachment-draft" key={item.localId}>
-      {attachmentPreview(item.file.type) === "image" ? <DraftImage file={item.file} /> : null}
+      {attachmentPreview(item.file.type) === "image" ? <DraftImage file={item.file} onOpen={() => setOpenId(item.localId)} /> : null}
       <div className="attachment-copy"><strong data-tooltip={item.file.name}>{item.file.name}</strong><small>{item.originalSize ? `${formatFileSize(item.originalSize)} → ` : ""}{formatFileSize(item.file.size)} · {item.state === "preparing" ? "Подготавливаем файл…" : item.state === "ready" ? "Готов к отправке" : item.state === "error" ? item.error : item.progress === 100 ? "Проверяем файл…" : `Загрузка ${item.progress}%`}</small>{item.preparationNote ? <small>{item.preparationNote}</small> : null}{item.state === "uploading" ? <progress value={item.progress} max={100} aria-label={`Загрузка ${item.file.name}`} /> : null}</div>
       {item.state === "error" ? <button type="button" disabled={disabled} onClick={() => void draft.retry(item.localId)}>Повторить</button> : null}
       <button type="button" disabled={disabled} onClick={() => draft.remove(item.localId)} aria-label={`Убрать ${item.file.name}`}>×</button>
     </div>)}
+    {index >= 0 ? <DraftViewer file={photos[index].file} onClose={() => setOpenId(null)}
+      navigation={{ index, count: photos.length, select: next => setOpenId(photos[next].localId) }} /> : null}
   </div>;
 }
 
-export function AttachmentCard({ file, request, disabled, meta, userId }: { userId:string; file: AttachmentInfo; request: AttachmentRequest; disabled: boolean; meta?: ReactNode }) {
+export function AttachmentCard({ file, attachments, request, disabled, meta, userId }: {
+  userId: string;
+  file: AttachmentInfo;
+  attachments: AttachmentInfo[];
+  request: AttachmentRequest;
+  disabled: boolean;
+  meta?: ReactNode;
+}) {
   const card = useRef<HTMLDivElement>(null);
   const thumbnailRelease=useRef<(()=>void)|undefined>(undefined),imageRelease=useRef<(()=>void)|undefined>(undefined);
   const mounted=useRef(true);
@@ -213,7 +271,9 @@ export function AttachmentCard({ file, request, disabled, meta, userId }: { user
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [viewing, setViewing] = useState(false);
+  const [viewing, setViewing] = useState<AttachmentInfo | null>(null);
+  const photos = viewing?.preview === "image" ? attachments.filter(item => item.preview === "image") : [];
+  const [slideThumbnail, setSlideThumbnail] = useState("");
   const video = useRef<HTMLVideoElement>(null);
   const resumeAt = useRef(0);
   const retried = useRef(false);
@@ -230,6 +290,18 @@ export function AttachmentCard({ file, request, disabled, meta, userId }: { user
     observer.observe(card.current);
     return () => { observer.disconnect(); controller.abort(); };
   }, [file.id, file.preview, file.hasThumbnail, disabled, request, userId]);
+  useEffect(() => {
+    // The next photo may be outside the message stream's visible area.
+    if (!viewing?.hasThumbnail || viewing.id === file.id || viewing.preview !== "image") return;
+    let active = true;
+    let release: (() => void) | undefined;
+    void imageSource(userId, viewing, request, true).then(result => {
+      if (!active) return result.release();
+      release = result.release;
+      setSlideThumbnail(result.url);
+    }).catch(() => {});
+    return () => { active = false; release?.(); };
+  }, [viewing, file.id, userId, request]);
   async function link(preview: boolean) {
     return request<{ url: string; expiresAt: string }>(`/api/attachments/${file.id}/url?mode=${preview ? "preview" : "download"}`);
   }
@@ -242,29 +314,39 @@ export function AttachmentCard({ file, request, disabled, meta, userId }: { user
     } catch (cause) { setError((cause as Error).message); }
     finally { setBusy(false); }
   }
-  async function preview(refresh = false) {
+  async function preview(target = file, refresh = false) {
     const attempt=++previewSequence.current;
     setError(""); setBusy(true);
     if (!refresh) { retried.current = false; resumeAt.current = 0; }
-    if (file.preview === "image") {
+    if (target.preview === "image") {
+      if (!refresh) setSlideThumbnail("");
       setUrl("");
-      setViewing(true);
+      setViewing(target);
     }
     try {
-      const response = file.preview==="image"?(!file.hasThumbnail&&thumbnail&&!refresh?{url:thumbnail}:await imageSource(userId,file,request)):await link(true);
-      if(!mounted.current||attempt!==previewSequence.current){if("release" in response)response.release();return;}
-      imageRelease.current?.();imageRelease.current="release" in response?response.release:undefined;setUrl(response.url);
-      setViewing(true);
+      const reuse = target.id === file.id && !target.hasThumbnail && thumbnail && !refresh;
+      const response = target.preview !== "image" ? await link(true)
+        : reuse ? { url: thumbnail } : await imageSource(userId, target, request);
+      if (!mounted.current || attempt !== previewSequence.current) {
+        if ("release" in response) response.release();
+        return;
+      }
+      imageRelease.current?.();
+      imageRelease.current = "release" in response ? response.release : undefined;
+      setUrl(response.url);
+      setViewing(target);
     } catch (cause) {if(attempt===previewSequence.current)setError((cause as Error).message);}
     finally {if(attempt===previewSequence.current)setBusy(false);}
   }
   function mediaError() {
     if (retried.current) { setError("Не удалось открыть предпросмотр. Файл можно скачать."); return; }
-    retried.current = true; resumeAt.current = video.current?.currentTime || 0; void preview(true);
+    retried.current = true; resumeAt.current = video.current?.currentTime || 0; void preview(viewing ?? file, true);
   }
   function close() {
     previewSequence.current++;
-    setViewing(false);
+    if (viewing?.id !== file.id) setError("");
+    setViewing(null);
+    setSlideThumbnail("");
     setBusy(false);
     imageRelease.current?.();
     imageRelease.current = undefined;
@@ -290,7 +372,9 @@ export function AttachmentCard({ file, request, disabled, meta, userId }: { user
         <button type="button" disabled={disabled || busy} onClick={() => void download()}>Скачать</button>
       </div>{error ? <p className="attachment-error" role="alert">{error}</p> : null}</div>
     </>}
-    {viewing ? <AttachmentViewer name={file.originalName} src={url} thumbnail={thumbnail} error={error} onError={mediaError} onClose={close}>
+    {viewing ? <AttachmentViewer name={viewing.originalName} src={url} thumbnail={viewing.id === file.id ? thumbnail : slideThumbnail}
+      error={error} onError={mediaError} onClose={close}
+      navigation={{ index: photos.findIndex(item => item.id === viewing.id), count: photos.length, select: index => void preview(photos[index]) }}>
       {url && file.preview === "video" ? <video ref={video} src={url} controls playsInline preload="metadata" onError={mediaError} onLoadedMetadata={() => { if (resumeAt.current && video.current) video.current.currentTime = resumeAt.current; }} /> : null}
     </AttachmentViewer> : null}
   </div>;

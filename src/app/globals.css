@@ -958,6 +958,59 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .image-viewer-stage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
 .image-viewer-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .image-viewer-placeholder { filter: blur(5px); }
+.image-viewer-stage[data-gallery] { touch-action: pan-y pinch-zoom; }
+.gallery-count, .gallery-arrow svg {
+  color: white;
+  background: rgb(16 20 18 / 68%);
+  box-shadow: 0 1px 6px #0002;
+  backdrop-filter: blur(8px);
+}
+.gallery-count {
+  position: absolute;
+  bottom: 14px;
+  padding: 6px 13px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.gallery-arrow {
+  position: absolute;
+  inset-block: 0;
+  width: 25%;
+  display: flex;
+  align-items: center;
+  padding: 0 18px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.gallery-prev { left: 0; }
+.gallery-next { right: 0; justify-content: flex-end; }
+.gallery-arrow svg {
+  width: 46px;
+  height: 46px;
+  padding: 10px;
+  border-radius: 50%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.gallery-arrow:focus-visible { outline: none; }
+.gallery-arrow:focus-visible svg { outline: 2px solid white; outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  .gallery-arrow:not(:hover, :focus-visible) svg { opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gallery-arrow svg { transition: opacity .15s; }
+}
+@media (hover: none), (pointer: coarse) {
+  .gallery-arrow { width: 48px; height: 56px; margin-block: auto; padding: 0 6px; }
+  .gallery-arrow svg { width: 36px; height: 36px; padding: 8px; }
+}
 .image-viewer-spinner { position: relative; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: #101412a6; }
 .image-viewer-spinner::before { content: ""; width: 26px; height: 26px; border: 3px solid #fff5; border-top-color: white; border-radius: 50%; animation: message-send-spin .8s linear infinite; }
 .attachment-viewer-error { padding: 12px; text-align: center; overflow-wrap: anywhere; }
