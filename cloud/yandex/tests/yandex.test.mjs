@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {randomBytes,randomUUID} from 'node:crypto';
+import {createHmac,randomBytes,randomUUID} from 'node:crypto';
 import {memoryStore} from './memory-store.mjs';
 import {createService} from '../src/service.mjs';
 import {makeYandexFlow,exchangeYandexCode,sha256url,webSessionClaims,makeWebSession} from '../shared/yandex-protocol.mjs';
@@ -47,7 +47,7 @@ test('portable sessions work across independent replicas; rotation revokes both 
  assert.equal((await b.service.authenticate(signed.token)).id,a.user.id);
  assert.throws(()=>webSessionClaims(signed.token,{...config,sessionKey:'b'.repeat(64)}));
  assert.throws(()=>webSessionClaims(signed.token+'x',config));
- const attempt={operationId:randomUUID(),replacementToken:'msg_'+randomBytes(12).toString('base64url')};
+ const attempt={operationId:randomUUID(),replacementToken:'msg_'+randomBytes(24).toString('base64url')};
  await b.service.identity.token(signed.token,attempt);
  assert.equal((await b.service.identity.token(signed.token,attempt)).token,attempt.replacementToken);
  await assert.rejects(b.service.authenticate(signed.token));
@@ -68,11 +68,32 @@ test('isolated conflicting links converge, block provider login and preserve bot
  for(const f of[a,b]){await assert.rejects(f.db.transaction(tx=>finishYandex(config,tx,login)),e=>e.code==='yandex_link_conflict');assert.equal((await f.service.authenticate(a.registered.token)).id,a.user.id);assert.equal((await f.service.authenticate(b.registered.token)).id,b.user.id);}
  await assert.rejects(a.db.transaction(tx=>applyExternalLink(tx,{...one,label:'Changed'})),/ID conflict/);
 });
-test('sessions expire and separate provider exchanges never reuse an operation ID',async()=>{
+test('Yandex sessions last 365 days and honor the original expiry of older sessions',async()=>{
  const f=await fixture(),original=Date.now;
- let expired;
- try{Date.now=()=>original()-31*86400000;expired=makeWebSession(f.user,config);}finally{Date.now=original;}
- assert.throws(()=>webSessionClaims(expired,config),e=>e.status===401);
+ assert.match(f.registered.token,/^msg_[A-Za-z0-9_-]{32}$/);
+ const session=makeWebSession(f.user,config);
+ const claims=webSessionClaims(session,config);
+ const day=86400;
+ assert.equal(claims.exp-claims.iat,365*day);
+ function signedFor(seconds){
+  const payload=Buffer.from(JSON.stringify({...claims,exp:claims.iat+seconds})).toString('base64url');
+  const data='tmw_'+payload;
+  return data+'.'+createHmac('sha256',config.sessionKey).update(data).digest('base64url');
+ }
+ const legacy=signedFor(30*day);
+ assert.equal(webSessionClaims(legacy,config).userId,f.user.id);
+ assert.throws(()=>webSessionClaims(signedFor(365*day+1),config),e=>e.status===401);
+ try{
+  Date.now=()=>(claims.iat+30*day)*1000;
+  assert.throws(()=>webSessionClaims(legacy,config),e=>e.status===401);
+  Date.now=()=>claims.exp*1000-1;
+  assert.equal(webSessionClaims(session,config).userId,f.user.id);
+  Date.now=()=>claims.exp*1000;
+  assert.throws(()=>webSessionClaims(session,config),e=>e.status===401);
+ }finally{Date.now=original;}
+});
+test('separate provider exchanges never reuse an operation ID',async()=>{
+ const f=await fixture();
  const flow=makeYandexFlow(config,{mode:'link',origin:config.origins[0],challenge:sha256url(verifier)},f.user);
  const one=await exchangeYandexCode(config,{state:flow.state,code:'first-code',verifier},async url=>Response.json(url.includes('/token')?{access_token:'temporary'}:{psuid:'first-provider-subject'}));
  const two=await exchangeYandexCode(config,{state:flow.state,code:'second-code',verifier},async url=>Response.json(url.includes('/token')?{access_token:'temporary'}:{psuid:'second-provider-subject'}));

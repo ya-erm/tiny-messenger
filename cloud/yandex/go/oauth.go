@@ -73,16 +73,19 @@ func safeInteger(v any) bool {
 	x := n(v)
 	return x >= -9007199254740991 && x <= 9007199254740991 && x == float64(int64(x))
 }
+
+const webSessionTTLSeconds = 365 * 86400
+
 func webClaims(token string, config M) M {
 	v := verify("tmw_", token, s(config, "sessionKey"))
-	if s(v, "userId") == "" || !hashRE.MatchString(s(v, "generation")) || !safeInteger(v["iat"]) || n(v["exp"])-n(v["iat"]) > 30*86400 || n(v["iat"]) > float64(time.Now().Unix()+60) {
+	if s(v, "userId") == "" || !hashRE.MatchString(s(v, "generation")) || !safeInteger(v["iat"]) || n(v["exp"]) <= n(v["iat"]) || n(v["exp"])-n(v["iat"]) > webSessionTTLSeconds || n(v["iat"]) > float64(time.Now().Unix()+60) {
 		fail(401, "invalid_token", "Недействительная сессия")
 	}
 	return v
 }
 func makeWebSession(user, config M) string {
 	at := time.Now().Unix()
-	return sign("tmw_", M{"v": 1, "userId": user["id"], "generation": sha(s(user, "tokenHash")), "iat": at, "exp": at + 30*86400, "id": uuid()}, s(config, "sessionKey"))
+	return sign("tmw_", M{"v": 1, "userId": user["id"], "generation": sha(s(user, "tokenHash")), "iat": at, "exp": at + webSessionTTLSeconds, "id": uuid()}, s(config, "sessionKey"))
 }
 func makeYandexFlow(config, body, user M) M {
 	if !yandexAvailable(config) {

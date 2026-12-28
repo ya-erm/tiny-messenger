@@ -198,7 +198,7 @@ func uuid() string {
 	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
 }
 func randomToken() string {
-	v := make([]byte, 12)
+	v := make([]byte, 24)
 	if _, e := rand.Read(v); e != nil {
 		panic(e)
 	}

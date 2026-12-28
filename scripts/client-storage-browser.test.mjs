@@ -7,9 +7,10 @@ const { chromium } = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright');
 const settings = Object.fromEntries((await readFile(new URL('../deploy/release.env', import.meta.url), 'utf8')).trim().split('\n').map(line => line.split('=')));
 const ts = require(settings.MESSENGER_DEPENDENCIES_DIR + '/typescript');
 const modules = new Map();
-for (const file of ['client-storage', 'client-transport', 'mutations/protocol', 'reactions', 'registration-client', 'token-rotation-client']) {
+for (const file of ['client-storage', 'client-transport', 'mutations/protocol', 'reactions', 'registration-client', 'token-rotation-client', 'native-token', 'recovery-client']) {
   const code = await readFile(new URL('../src/lib/' + file + '.ts', import.meta.url), 'utf8');
   modules.set('/' + file + '.mjs', ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
+    .replaceAll('"./native-token"', '"/native-token.mjs"').replaceAll('"@/lib/client-transport"', '"/client-transport.mjs"')
     .replaceAll('process.env.NEXT_PUBLIC_API_CHANNELS', '""').replaceAll('process.env.NEXT_PUBLIC_VM2_CHANNEL', '"0"')
     .replaceAll('process.env.NEXT_PUBLIC_VPS_MIRROR_HOST', '""').replaceAll('process.env.NEXT_PUBLIC_STATIC_CLIENT', '"0"').replaceAll('process.env.NEXT_PUBLIC_CLOUD_API_ORIGIN', '"https://cloud.example"').replaceAll('"./mutations/protocol"', '"./mutations/protocol.mjs"').replaceAll('"../reactions"', '"../reactions.mjs"').replaceAll('"emoji-regex"', '"/emoji-regex.mjs"'));
 }
@@ -124,7 +125,12 @@ try {
     sessionStorage.setItem('token-rotation-proof',tokenChange.operationId);
     const pendingRegistration=registration.registrationRequest('Stable registration','stable_registration');
     check(registration.registrationRequest('Stable registration','stable_registration').clientRequestId===pendingRegistration.clientRequestId,'stable registration retry');
-    check(/^msg_[A-Za-z0-9_-]{16}$/.test(pendingRegistration.registrationToken),'cryptographic registration token format');
+    const format = /^msg_[A-Za-z0-9_-]{32}$/;
+    const recovery = await import('/recovery-client.mjs');
+    const recovered = await recovery.prepareRecoveryToken('test');
+    check(format.test(recovered) && recovered === await recovery.prepareRecoveryToken('test'), 'stable recovery token format');
+    check(format.test(tokenChange.replacementToken), 'rotation token format');
+    check(format.test(pendingRegistration.registrationToken),'cryptographic registration token format');
     return { userId: actorId, operationId: operation.operationId, registrationId: pendingRegistration.clientRequestId };
   });
   await page.reload();

@@ -1,14 +1,15 @@
 import {webSessionClaims,webGeneration} from "../shared/yandex-protocol.mjs";
-import {randomUUID,randomBytes,createHash} from 'node:crypto';
+import { createToken, NATIVE_TOKEN } from "../shared/native-token.mjs";
+import {randomUUID,createHash} from 'node:crypto';
 import {applyIdentityOperation,nextIdentityTime} from '../shared/identity-protocol.mjs';
 import {appendReplication} from './replication.mjs';
 import {HttpError} from './errors.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 export function tokenAttempt(body={}){
  const stable=body.operationId!==undefined||body.replacementToken!==undefined;
- if(stable&&(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(body.operationId)||!/^msg_[A-Za-z0-9_-]{16}$/.test(body.replacementToken)))throw new HttpError(422,'invalid_token_change','Некорректный запрос замены токена');
+ if(stable&&(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(body.operationId)||!NATIVE_TOKEN.test(body.replacementToken)))throw new HttpError(422,'invalid_token_change','Некорректный запрос замены токена');
  if(body.changedAt!==undefined&&(typeof body.changedAt!=="string"||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(body.changedAt)||!Number.isFinite(Date.parse(body.changedAt))))throw new HttpError(422,"invalid_token_change","Некорректное время операции");
- return {id:stable?body.operationId:randomUUID(),token:stable?body.replacementToken:'msg_'+randomBytes(12).toString('base64url')};
+ return {id:stable?body.operationId:randomUUID(),token:stable?body.replacementToken:createToken()};
 }
 export function createIdentityService(database,config={}){
  return {

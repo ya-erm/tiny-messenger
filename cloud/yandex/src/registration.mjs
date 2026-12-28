@@ -1,4 +1,5 @@
-import {randomUUID,randomBytes,createHash} from 'node:crypto';
+import { createToken, NATIVE_TOKEN } from "../shared/native-token.mjs";
+import {randomUUID,createHash} from 'node:crypto';
 import {HttpError} from './errors.mjs';
 import {appendReplication} from './replication.mjs';
 import {animalProfileByName,randomAnimalProfile} from '../shared/names.mjs';
@@ -12,8 +13,8 @@ export function createRegistrationService(database,service,publicUser){
    if(!name||Array.from(name).length>20)throw new HttpError(422,'invalid_name','Имя должно быть не длиннее 20 символов');
    if(nickname&&!/^[a-z0-9_.-]{1,32}$/.test(nickname))throw new HttpError(422,'invalid_nickname','Ник: до 32 строчных латинских букв, цифр или символов _ . -');
    const stable=body.clientRequestId!==undefined||body.registrationToken!==undefined;
-   if(stable&&(!uuid(body.clientRequestId)||!/^msg_[A-Za-z0-9_-]{16}$/.test(body.registrationToken)))throw new HttpError(422,'invalid_registration_request','Некорректный идентификатор регистрации');
-   const id=stable?body.clientRequestId:randomUUID(),token=stable?body.registrationToken:'msg_'+randomBytes(12).toString('base64url'),tokenHash=hash(token),fingerprint=hash(JSON.stringify({name:supplied,nickname,tokenHash}));
+   if(stable&&(!uuid(body.clientRequestId)||!NATIVE_TOKEN.test(body.registrationToken)))throw new HttpError(422,'invalid_registration_request','Некорректный идентификатор регистрации');
+   const id=stable?body.clientRequestId:randomUUID(),token=stable?body.registrationToken:createToken(),tokenHash=hash(token),fingerprint=hash(JSON.stringify({name:supplied,nickname,tokenHash}));
    return database.transaction(async tx=>{
     const request=stable&&await tx.get('registration-requests',id);
     if(request){const current=await tx.get('users',id);if(request.hash!==fingerprint||!current||current.tokenHash!==tokenHash)throw new HttpError(409,'registration_conflict','ID регистрации уже использован');return{user:publicUser(current),token,replayed:true};}

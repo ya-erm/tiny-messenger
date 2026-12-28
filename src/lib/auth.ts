@@ -3,7 +3,7 @@ import {yandexConfig} from "@/lib/yandex/config";
 import "server-only";
 import {sessionClaims} from "@/lib/tasks-integration";
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { read } from "@/lib/db";
 import { ApiError } from "@/lib/api";
 import { toUserRecord } from "@/lib/store";
@@ -12,10 +12,6 @@ export { publicUser } from "@/lib/domain";
 
 export function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
-}
-
-export function createToken() {
-  return `msg_${randomBytes(12).toString("base64url")}`;
 }
 
 export async function authenticateToken(token: string) {

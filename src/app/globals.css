@@ -655,6 +655,7 @@ button, a, input, textarea, select, [role="button"] { touch-action: manipulation
 .avatar-url-field { align-items: flex-end; margin-top: 0; }
 .primary-button.avatar-editor-done { margin-top: 24px; }
 .copy-field { margin-top: 7px; }
+.token-section .copy-field code { white-space: normal; overflow-wrap: anywhere; }
 .copy-field code { min-width: 0; flex: 1; overflow: hidden; padding: 11px; color: var(--code-ink); background: var(--raised); border: 1px solid var(--line); border-radius: 9px; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .copy-field button { display: grid; place-items: center; padding: 0 10px; color: var(--green-ink); background: var(--green-soft); border: 0; border-radius: 9px; font-size: 9px; cursor: pointer; }
 .copy-field .glyph { --icon-size: var(--icon-inline); }

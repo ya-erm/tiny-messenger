@@ -14,8 +14,9 @@ function verify(prefix:string,token:unknown,key:string):any{
  let value;try{value=JSON.parse(Buffer.from(parts[0],"base64url").toString());}catch{throw new ApiError(401,"invalid_token","Недействительное подтверждение входа");}
  if(value.v!==1||!Number.isSafeInteger(value.exp)||value.exp<=now())throw new ApiError(401,"invalid_token","Срок подтверждения входа истёк");return value;
 }
-export function makeWebSession(user:{id:string;tokenHash:string},config:YandexConfig){return sign("tmw_",{v:1,userId:user.id,generation:webGeneration(user.tokenHash),iat:now(),exp:now()+30*86400,id:randomUUID()},config.sessionKey);}
-export function webSessionClaims(token:unknown,config:YandexConfig){const value=verify("tmw_",token,config.sessionKey);if(typeof value.userId!=="string"||!/^[a-f0-9]{64}$/.test(value.generation)||!Number.isSafeInteger(value.iat)||value.exp-value.iat>30*86400||value.iat>now()+60)throw new ApiError(401,"invalid_token","Недействительная сессия");return value as {userId:string;generation:string;exp:number};}
+const WEB_SESSION_TTL_SECONDS = 365 * 86400;
+export function makeWebSession(user:{id:string;tokenHash:string},config:YandexConfig){const iat=now();return sign("tmw_",{v:1,userId:user.id,generation:webGeneration(user.tokenHash),iat,exp:iat+WEB_SESSION_TTL_SECONDS,id:randomUUID()},config.sessionKey);}
+export function webSessionClaims(token:unknown,config:YandexConfig){const value=verify("tmw_",token,config.sessionKey);if(typeof value.userId!=="string"||!/^[a-f0-9]{64}$/.test(value.generation)||!Number.isSafeInteger(value.iat)||value.exp<=value.iat||value.exp-value.iat>WEB_SESSION_TTL_SECONDS||value.iat>now()+60)throw new ApiError(401,"invalid_token","Недействительная сессия");return value as {userId:string;generation:string;exp:number};}
 export function makeYandexFlow(config:YandexConfig,body:any,user?:{id:string;tokenHash:string}){
  if(!yandexAvailable(config))throw new ApiError(503,"yandex_not_configured","Вход через Яндекс ещё не настроен");
  if(!["login","link"].includes(body.mode)||typeof body.challenge!=="string"||!/^[A-Za-z0-9_-]{43}$/.test(body.challenge)||!config.origins.includes(body.origin))throw new ApiError(422,"invalid_yandex_flow","Некорректный запрос входа");

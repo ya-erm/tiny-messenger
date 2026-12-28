@@ -12,7 +12,7 @@ const temporary=await mkdtemp(tmpdir()+'/tm-registration-'),originalFetch=global
 const yandex={clientId:'test-client',clientSecret:'test-secret',sessionKey:'a'.repeat(64),origins:['https://client.example']};
 process.env.YANDEX_OAUTH_CLIENT_ID=yandex.clientId;process.env.YANDEX_OAUTH_CLIENT_SECRET=yandex.clientSecret;process.env.TM_WEB_SESSION_SECRET=yandex.sessionKey;process.env.TM_AUTH_ALLOWED_ORIGINS=yandex.origins.join(',');
 const db=memoryStore(),cloud=createService(db,'yandex-1',{yandex}),secret='x'.repeat(64),config={TM_INSTALLATION_ID:'yandex-1',TM_REPLICATION_PEER:'vps-1',TM_REPLICATION_SECRET:secret};cloud.exchange=createReplication(db,cloud,config);const handler=createHandler(async()=>cloud,config);
-const registration=(name:string,nickname:string)=>({name,nickname,clientRequestId:randomUUID(),registrationToken:'msg_'+randomBytes(12).toString('base64url')});
+const registration=(name:string,nickname:string)=>({name,nickname,clientRequestId:randomUUID(),registrationToken:'msg_'+randomBytes(24).toString('base64url')});
 async function local(method:any,body:any,token='',id?:string,verb='POST',expected=200){const response=await method(new Request('https://local.example/api/test',{method:verb,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},body:JSON.stringify(body)}),{params:Promise.resolve({id})});const value=await response.json();assert.equal(response.status,expected,JSON.stringify(value.error));return value.data;}
 async function remote(path:string,body:any,token='',verb='POST',expected=200){const response=await handler({httpMethod:verb,path,headers:{...(token?{authorization:'Bearer '+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)}),requestContext:{identity:{sourceIp:'198.51.100.'+(++ip)}}});const value=JSON.parse(response.body);assert.equal(response.statusCode,expected,JSON.stringify(value.error));return value.data;}
 let ip=0;
@@ -55,7 +55,7 @@ try{
 
  // Profile edits and rotations must remain usable during a partition.
  await drain();
- const change=()=>({operationId:randomUUID(),replacementToken:'msg_'+randomBytes(12).toString('base64url')});
+ const change=()=>({operationId:randomUUID(),replacementToken:'msg_'+randomBytes(24).toString('base64url')});
  const cloudChange=change();await remote('/api/me/token',cloudChange,firstLocal.token);
  assert.equal((await authenticateToken(firstLocal.token)).id,firstLocal.user.id,'The disconnected VPS still accepts the previous credential');
  await local(localProfile,{name:'Offline VPS edit',nickname:'stable_vps'},firstLocal.token,undefined,'PATCH');

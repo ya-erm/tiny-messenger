@@ -7,6 +7,18 @@ import (
 	"testing"
 )
 
+func TestNativeTokenLengths(t *testing.T) {
+	token := randomToken()
+	if len(token) != 36 || !tokenRE.MatchString(token) || !tokenRE.MatchString(token[:20]) {
+		t.Fatal("expected a new 32-character secret and support for legacy 16-character secrets")
+	}
+	for _, invalid := range []string{token[:19], token[:21], token[:35], token + "x", token[:35] + "!"} {
+		if tokenRE.MatchString(invalid) {
+			t.Fatal("accepted invalid token format")
+		}
+	}
+}
+
 func TestNodeConflictAndIdentityCompatibility(t *testing.T) {
 	raw, err := exec.Command("node", "../tests/go-protocol-reference.mjs").Output()
 	if err != nil {
@@ -60,6 +72,11 @@ func TestNodeConflictAndIdentityCompatibility(t *testing.T) {
 		t.Fatal("Node link flow differs")
 	}
 	session := makeWebSession(get(f, "user"), get(f, "config"))
+	for _, value := range []M{claims, webClaims(session, get(f, "config"))} {
+		if n(value["exp"])-n(value["iat"]) != 365*86400 {
+			t.Fatal("unexpected Yandex session lifetime")
+		}
+	}
 	node := `import{webSessionClaims}from'../shared/yandex-protocol.mjs';console.log(webSessionClaims(process.argv[1],{sessionKey:process.argv[2]}).userId)`
 	out, err := exec.Command("node", "--input-type=module", "-e", node, session, s(get(f, "config"), "sessionKey")).Output()
 	if err != nil || strings.TrimSpace(string(out)) != s(get(f, "user"), "id") {

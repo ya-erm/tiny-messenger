@@ -71,6 +71,7 @@ try {
   await page.reload();
   await history.waitFor();
   await settings.click();
+  await page.getByText(/сессии Яндекс ID действуют 365 дней/).waitFor();
   const input = page.getByLabel("Действующий токен");
   const save = page.getByRole("button", { name: "Сохранить токен" });
   await input.fill("msg_wrong");
@@ -121,7 +122,14 @@ try {
   await page.getByRole("button", { name: "Да, сбросить" }).click();
   await page.locator(".copy-field").waitFor();
   assert.equal(rotations, 1);
-  assert.match(await getToken(), /^msg_[A-Za-z0-9_-]{16}$/);
+  assert.match(await getToken(), /^msg_[A-Za-z0-9_-]{32}$/);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.getByRole("button", { name: "Скрыть токен" }).waitFor();
+  const code = page.locator(".copy-field code");
+  assert.equal(await code.textContent(), await getToken());
+  assert.ok(await code.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await page.getByRole("button", { name: "Скопировать токен" }).click();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await getToken());
   assert.deepEqual(errors, []);
   console.log("PASS: Tasks isolation, verified permanent login, copy, explicit rotation, offline profile and expiry");
 } finally {

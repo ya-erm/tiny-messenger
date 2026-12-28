@@ -1,8 +1,8 @@
+import { createToken, NATIVE_TOKEN } from "./native-token";
 import { API_CHANNELS, fetchChannel, selectedChannel, type ApiChannel } from "@/lib/client-transport";
 
 const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const RECOVERY_CODE = /^[A-Za-z0-9_-]{43}$/;
-const NATIVE_TOKEN = /^msg_[A-Za-z0-9_-]{16}$/;
 
 type RecoveryLink = { userId: string; installationId: string; code: string; channel?: string };
 
@@ -42,8 +42,7 @@ export async function prepareRecoveryToken(code: string) {
   if (pending?.key === key && typeof pending.token === "string" && NATIVE_TOKEN.test(pending.token)) {
     return pending.token as string;
   }
-  const bytes = crypto.getRandomValues(new Uint8Array(12));
-  const token = "msg_" + btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_");
+  const token = createToken();
   sessionStorage.setItem(PENDING_RECOVERY, JSON.stringify({ key, token }));
   return token;
 }

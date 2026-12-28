@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { ApiError, ok, readJson, route } from "@/lib/api";
-import { createToken, hashToken, publicUser } from "@/lib/auth";
+import { createToken, NATIVE_TOKEN } from "@/lib/native-token";
+import { hashToken, publicUser } from "@/lib/auth";
 import { recordNicknameClaim } from "@/lib/replication/users";
 import { LIMITS } from "@/lib/constants";
 import { write } from "@/lib/db";
@@ -28,7 +29,7 @@ export const POST = route(async (request) => {
   }
 
   const stable = body.clientRequestId !== undefined || body.registrationToken !== undefined;
-  if(stable&&(!isUuid(body.clientRequestId)||typeof body.registrationToken!=="string"||!/^msg_[A-Za-z0-9_-]{16}$/.test(body.registrationToken)))throw new ApiError(422,"invalid_registration_request","Некорректный идентификатор регистрации");
+  if(stable&&(!isUuid(body.clientRequestId)||typeof body.registrationToken!=="string"||!NATIVE_TOKEN.test(body.registrationToken)))throw new ApiError(422,"invalid_registration_request","Некорректный идентификатор регистрации");
   const id=stable?String(body.clientRequestId).toLowerCase():randomUUID();
   const token = stable?String(body.registrationToken):createToken();
   const fingerprint=createHash("sha256").update(JSON.stringify({name:suppliedName,nickname,tokenHash:hashToken(token)})).digest("hex");

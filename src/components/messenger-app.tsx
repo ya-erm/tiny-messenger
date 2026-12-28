@@ -3886,7 +3886,7 @@ function SettingsDialog({
               implicit labelled control and inherited :hover from the whole block. */}
           {yandexSession ? <>
             <div className="field-label">Секретный токен</div>
-            <p className="form-hint">Вы вошли через Яндекс ID на 30 дней. Для постоянного входа сохраните действующий токен в этом браузере. На других устройствах ничего не изменится.</p>
+            <p className="form-hint">Новые сессии Яндекс ID действуют 365 дней. Для постоянного входа сохраните действующий токен в этом браузере. На других устройствах ничего не изменится.</p>
             {!confirmTokenReset && !confirmLogout && <form onSubmit={saveExistingToken}>
               <label className="field-label">Действующий токен
                 <input name="token" type="password" placeholder="msg_…" autoComplete="off" required disabled={busy} onChange={() => setTokenError("")} />

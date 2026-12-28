@@ -10,7 +10,7 @@ import (
 
 var nicknameRE = regexp.MustCompile(`^[a-z0-9_.-]{1,32}$`)
 var colorRE = regexp.MustCompile(`(?i)^#[0-9a-f]{6}$`)
-var tokenRE = regexp.MustCompile(`^msg_[A-Za-z0-9_-]{16}$`)
+var tokenRE = regexp.MustCompile(`^msg_([A-Za-z0-9_-]{16}|[A-Za-z0-9_-]{32})$`)
 var uuidV4RE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 func publicAvatarURL(value any) any {

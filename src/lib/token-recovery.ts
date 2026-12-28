@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { ApiError } from "@/lib/api";
+import { NATIVE_TOKEN } from "@/lib/native-token";
 import { hashToken } from "@/lib/auth";
 import { write } from "@/lib/db";
 import { identityStore, recordIdentity } from "@/lib/replication/identity";
@@ -9,7 +10,6 @@ import type { UserRecord } from "@/lib/types";
 const RECOVERY_TTL_MS = 60 * 60_000;
 const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const RECOVERY_CODE = /^[A-Za-z0-9_-]{43}$/;
-const NATIVE_TOKEN = /^msg_[A-Za-z0-9_-]{16}$/;
 
 type Recovery = {
   codeHash: string;
