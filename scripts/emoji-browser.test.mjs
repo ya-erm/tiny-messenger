@@ -46,18 +46,50 @@ try {
     const search = controls.getByRole("button", { name: "Поиск эмодзи" });
     const input = controls.getByRole("textbox", { name: "Поиск эмодзи" });
     const tone = controls.getByRole("button", { name: "Оттенок кожи" });
+    const grid = picker.getByRole("group", { name: "Все эмодзи" });
+    const group = id => grid.locator(`[data-category="${id}"]`);
+    async function scrollToGroup(id, delta) {
+      await group(id).evaluate((section, offset) => {
+        section.parentElement.scrollTop = section.offsetTop + offset;
+      }, delta);
+    }
+    async function expectCategory(id) {
+      await page.waitForFunction(expected =>
+        document.querySelector('.reaction-catalog-controls select')?.value === expected, id);
+    }
     const capture = async step => {
       assert.ok(await controls.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight <= 40));
       if (!process.env.SCREENSHOT_DIR) return;
       await page.waitForFunction(el => [...el.querySelectorAll("img")].every(img => {
         const grid = img.closest(".reaction-grid");
-        return (grid && img.getBoundingClientRect().top >= grid.getBoundingClientRect().bottom)
+        return (grid && (grid.hidden || img.getBoundingClientRect().bottom <= grid.getBoundingClientRect().top
+          || img.getBoundingClientRect().top >= grid.getBoundingClientRect().bottom))
           || (img.complete && img.naturalWidth > 0);
       }), await picker.elementHandle());
       await picker.screenshot({ path: `${process.env.SCREENSHOT_DIR}/${mode}-${step}-${process.env.TEST_BROWSER}.png` });
     };
     await category.locator("option[value=flags]").waitFor({ state: "attached" });
     await capture("default");
+    assert.equal(await grid.locator("[data-category]").count(), 9);
+    assert.ok(await grid.locator("button").count() < 250);
+    const initialHeight = await grid.evaluate(el => el.scrollHeight);
+    await scrollToGroup("people", -72);
+    await expectCategory("popular");
+    await capture("boundary");
+    await scrollToGroup("people", 6);
+    await expectCategory("people");
+    await group("people").locator("button").first().waitFor();
+    await capture("people");
+    await category.selectOption("flags");
+    await group("flags").locator("button").first().waitFor();
+    assert.equal(await grid.evaluate(el => el.scrollHeight), initialHeight);
+    assert.ok(await group("flags").evaluate(el => Math.abs(el.offsetTop - el.parentElement.scrollTop) < 2));
+    await grid.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expectCategory("flags");
+    await scrollToGroup("symbols", 90);
+    await expectCategory("symbols");
+    await group("symbols").locator("button").first().waitFor();
+    await category.selectOption("popular");
     await tone.click();
     assert.equal(await controls.locator(".reaction-tones button").count(), 6);
     await capture("tones");
@@ -65,12 +97,15 @@ try {
     assert.equal(await tone.textContent(), "🖐🏽");
     assert.ok((await picker.locator(".reaction-quick").textContent()).includes("👍🏽"));
     await category.selectOption("foods");
+    await scrollToGroup("foods", 84);
+    const scrollBefore = await grid.evaluate(el => el.scrollTop);
     await search.click();
     assert.ok(await input.evaluate(el => el === document.activeElement));
     assert.equal(await category.count(), 0);
     assert.equal(await tone.count(), 0);
     await input.fill("кот");
-    await picker.locator(".reaction-grid button").filter({ hasText: "🐈" }).first().waitFor();
+    const results = picker.getByRole("group", { name: "Результаты поиска" });
+    await results.locator("button").filter({ hasText: "🐈" }).first().waitFor();
     await capture("search");
     const searchTop = (await input.boundingBox()).y;
     await input.fill("zzzzzzzzzzzz");
@@ -78,12 +113,13 @@ try {
     if (mode === "insert") assert.equal((await input.boundingBox()).y, searchTop);
     await input.press("Escape");
     assert.equal(await category.inputValue(), "foods");
+    assert.equal(await grid.evaluate(el => el.scrollTop), scrollBefore);
     assert.equal(await tone.textContent(), "🖐🏽");
     assert.ok(await search.evaluate(el => el === document.activeElement));
     await search.click();
     assert.equal(await input.inputValue(), "");
     await input.fill("🧑🏽‍💻");
-    assert.equal(await picker.locator(".reaction-grid").textContent(), "🧑🏽‍💻");
+    assert.equal(await results.textContent(), "🧑🏽‍💻");
     await controls.getByRole("button", { name: "Закрыть поиск" }).click();
     assert.equal(await category.inputValue(), "foods");
   }

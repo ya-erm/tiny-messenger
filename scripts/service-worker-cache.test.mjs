@@ -24,10 +24,10 @@ function harness(fetchImpl = async () => new Response("fresh")) {
     self: { location: new URL("https://tm.example"), addEventListener: (name, handler) => listeners.set(name, handler),
       clients: { claim: async () => {} }, skipWaiting() {} }, caches: cacheApi,
     fetch: async (request, init) => { fetches.push({ request, init }); return fetchImpl(request, init); } });
-  return { listeners, stores, open, fetches, async navigate() {
+  return { listeners, stores, open, fetches, async navigate(path = "/") {
     let response;
     const pending = [];
-    listeners.get("fetch")({ request: { method: "GET", mode: "navigate", url: "https://tm.example/" },
+    listeners.get("fetch")({ request: { method: "GET", mode: "navigate", url: "https://tm.example" + path },
       respondWith: (value) => { response = value; }, waitUntil: (value) => pending.push(value) });
     const result = await response;
     await Promise.all(pending);
@@ -57,6 +57,16 @@ test("offline launch prefers the current shell over the previous version", async
   await (await app.open("tiny-messenger-shell-v9")).put("/", new Response("old"));
   await (await app.open("tiny-messenger-shell-v10")).put("/", new Response("current"));
   assert.equal(await (await app.navigate()).text(), "current");
+});
+
+test("a forced refresh replaces the canonical offline page and keeps other parameters", async () => {
+  const app = harness();
+  const current = await app.open("tiny-messenger-shell-v10");
+  await current.put("/?contact=alice", new Response("old"));
+  await app.navigate("/?contact=alice&_tm_refresh=0.19.27%3A123");
+  assert.match(app.fetches[0].request.url, /_tm_refresh=/);
+  assert.equal(await (await current.match("/?contact=alice")).text(), "fresh");
+  assert.equal(app.stores.get("tiny-messenger-shell-v10").size, 1);
 });
 
 test("temporary server errors use the cached shell rather than an error page", async () => {

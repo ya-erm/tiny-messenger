@@ -3,7 +3,7 @@ export function createUpdateChecker(options: {
   loadVersion: () => Promise<string | undefined>;
   canReload: () => boolean;
   rememberReload: (version: string) => boolean;
-  reload: () => void;
+  reload: (version: string) => void;
 }) {
   let available: string | undefined;
   let checking = false;
@@ -11,7 +11,7 @@ export function createUpdateChecker(options: {
   function apply() {
     if (!available || reloading || !options.canReload() || !options.rememberReload(available)) return;
     reloading = true;
-    options.reload();
+    options.reload(available);
   }
   return {
     apply,

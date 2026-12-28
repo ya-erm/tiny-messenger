@@ -44,16 +44,21 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) return;
 
   if (request.mode === "navigate") {
+    // Fetch the unique update URL, but refresh the offline copy of the real
+    // route instead of accumulating one cache entry per click.
+    const refresh = url.searchParams.has("_tm_refresh");
+    url.searchParams.delete("_tm_refresh");
+    const cacheKey = refresh ? url.href : request;
     event.respondWith(
       fetch(request, { cache: "no-store" })
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
-            event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)));
+            event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, copy)));
           }
-          return response.ok ? response : cachedNavigation(request).then((cached) => cached || response);
+          return response.ok ? response : cachedNavigation(cacheKey).then((cached) => cached || response);
         })
-        .catch(() => cachedNavigation(request)),
+        .catch(() => cachedNavigation(cacheKey)),
     );
     return;
   }

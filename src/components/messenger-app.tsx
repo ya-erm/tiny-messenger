@@ -10,7 +10,7 @@ import rateLimitSpeeding from "../../public/rate-limit-speeding.png";
 import { formatPresence, useVoiceExperience, VoiceExperienceUi } from "@/components/voice-experience";
 import { ReactionPicker } from "@/components/reaction-picker";
 import { usePushActivity, usePushNotificationSync } from "@/components/use-push-coordination";
-import { reloadApplication, useAppUpdates } from "@/components/use-app-updates";
+import { useAppUpdates } from "@/components/use-app-updates";
 import { useMobileViewport } from "@/components/use-mobile-viewport";
 import { useConversationScroll } from "@/components/use-conversation-scroll";
 import { useNotificationBackSwipe } from "@/components/use-notification-back-swipe";
@@ -1555,8 +1555,8 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     onNotice: setNotice,
   });
 
-  useAppUpdates(phase !== "ready" || busy || showSettings || Boolean(editingMessageId || replyTarget || menuMessage) || selectedMessageIds !== null
-    || Boolean(voice.session || voice.invitation) || voice.setupOpen || voice.setupBusy);
+  const reloadApplication = useAppUpdates(phase !== "ready" || busy || showSettings || Boolean(editingMessageId || replyTarget || menuMessage) || selectedMessageIds !== null
+    || Boolean(voice.session || voice.invitation) || voice.setupOpen || voice.setupBusy, setNotice);
 
   function saveSession(nextUser: PublicUser, nextToken: string) {
     restoreAttemptRef.current++;
@@ -2112,9 +2112,9 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
           {(!embedded || (pushState === "disabled" && chats.length > 0)) && <header className="sidebar-header">
             {!embedded && <div className="sidebar-brand-row">
               <div className="brand">
-                <button type="button" className="brand-mark brand-reload" onClick={reloadApplication} aria-label="Обновить Tiny Messenger" data-tooltip="Обновить Tiny Messenger">tm</button>
+                <button type="button" className="brand-mark brand-reload" onClick={reloadApplication} aria-label="Обновить Tiny Messenger" data-tooltip="Обновить Tiny Messenger" data-tooltip-position="bottom" data-tooltip-align="left">tm</button>
                 <div className="brand-copy">
-                  <button type="button" className="brand-title brand-reload" onClick={reloadApplication} data-tooltip="Обновить Tiny Messenger">Tiny Messenger <small className="brand-version" aria-label={`Версия ${process.env.NEXT_PUBLIC_APP_VERSION}`}>v{process.env.NEXT_PUBLIC_APP_VERSION}</small></button>
+                  <button type="button" className="brand-title brand-reload" onClick={reloadApplication} data-tooltip="Обновить Tiny Messenger" data-tooltip-position="bottom">Tiny Messenger <small className="brand-version" aria-label={`Версия ${process.env.NEXT_PUBLIC_APP_VERSION}`}>v{process.env.NEXT_PUBLIC_APP_VERSION}</small></button>
                   {!appInstalled ? <button type="button" className="install-app-button install-app-text" onClick={() => { void installApplication(); }}><Glyph name="install" /> Установить как приложение</button> : null}
                 </div>
               </div>
@@ -2537,7 +2537,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                   const authorList = event.currentTarget.querySelector(".reaction-details-list");
                   if (event.target === authorList && ["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
                   event.preventDefault();
-                  const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), .reaction-details-list"));
+                  const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled, [hidden] *), .reaction-details-list"));
                   const index = controls.indexOf(document.activeElement as HTMLElement);
                   const backwards = event.key === "ArrowLeft" || event.key === "ArrowUp";
                   const next = event.key === "Home" ? 0 : event.key === "End" ? controls.length - 1

@@ -860,7 +860,11 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .reaction-tones { display: grid; flex: 1; min-width: 0; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
 .reaction-tones button { width: 100%; border-color: transparent; background: transparent; }
 .reaction-tones button[aria-pressed="true"] { background: var(--green-soft); border-color: var(--green-ink); }
-.reaction-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); align-content: start; gap: 2px; max-height: 208px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.reaction-grid { --reaction-row-height: 40px; position: relative; max-height: 208px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.reaction-cells + .reaction-cells { margin-top: 2px; }
+.reaction-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); align-content: start; gap: 2px; }
+.reaction-group-title { display: flex; align-items: center; gap: 8px; padding: 10px 6px 6px; color: var(--label); font-size: 11px; font-weight: 700; }
+.reaction-group-title::after { content: ""; height: 1px; flex: 1; background: var(--line); }
 .reaction-hint { grid-column: 1 / -1; margin: 8px 4px; color: var(--muted); font-size: 11px; }
 .message-reactions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 .message-reaction { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; padding: 4px 8px; color: var(--ink); background: var(--hover); border: 1px solid var(--bubble-line); border-radius: 16px; font-size: 11px; font-weight: 700; cursor: pointer; }
@@ -1032,7 +1036,7 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .composer-emoji .reaction-quick button, .composer-emoji .reaction-grid button { min-width: 0; min-height: 34px; padding: 2px; color: var(--ink); background: transparent; border: 0; border-radius: 7px; font-size: 24px; cursor: pointer; }
 .composer-emoji .reaction-quick button:hover, .composer-emoji .reaction-grid button:hover { background: var(--hover); }
 /* Keep the search field in place above the composer even with just one result. */
-.composer-emoji .reaction-grid { height: 178px; }
+.composer-emoji .reaction-grid { --reaction-row-height: 34px; height: 178px; }
 .composer-poll-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--green-dark-ink); font-size: 11px; }
 .composer-poll-heading > span { color: var(--muted); font-size: 10px; }
 .composer-poll-heading > button { margin-left: auto; }
