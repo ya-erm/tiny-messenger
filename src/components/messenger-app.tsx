@@ -2,7 +2,7 @@
 
 import { pendingTokenChange, clearTokenChange } from "@/lib/token-rotation-client";
 import Image, { type StaticImageData } from "next/image";
-import { type ClipboardEvent, CSSProperties, FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ClipboardEvent, CSSProperties, type DragEvent, FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import deleteDialogIllustration from "../../public/delete-dialog.png";
 import deleteHistoryIllustration from "../../public/delete-history.png";
 import deleteMessagesIllustration from "../../public/delete-messages.png";
@@ -2906,9 +2906,26 @@ function Composer({ chat, request, busy, sendCooldownSeconds, allowChoice, onSen
 
   const unchanged = Boolean(editing) && text.trim() === editing?.text;
   const cooling = !editing && sendCooldownSeconds > 0;
+  const [draggingFiles, setDraggingFiles] = useState(false);
+  const canAttach = !editing && !busy && limits?.enabled;
+
+  function dragFiles(event: DragEvent<HTMLFormElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = canAttach ? "copy" : "none";
+    setDraggingFiles(true);
+  }
+
+  function dropFiles(event: DragEvent<HTMLFormElement>) {
+    setDraggingFiles(false);
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    if (!canAttach) return;
+    draft.select(Array.from(event.dataTransfer.files), limits, "file");
+  }
 
   function pasteFiles(event: ClipboardEvent<HTMLTextAreaElement>) {
-    if (editing || busy || !limits?.enabled || !event.clipboardData) return;
+    if (!canAttach || !event.clipboardData) return;
     const files = clipboardFiles(event.clipboardData);
     if (!files.length) return;
     event.preventDefault();
@@ -2948,7 +2965,18 @@ function Composer({ chat, request, busy, sendCooldownSeconds, allowChoice, onSen
     } catch { /* The parent displays the local storage error. */ }
     finally { submitting.current = false; }
   }
-  return <form className="composer" onSubmit={submit}>
+  return <form className="composer" onSubmit={submit}
+    onDragEnter={dragFiles}
+    onDragOver={dragFiles}
+    onDragLeave={(event) => {
+      if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+      setDraggingFiles(false);
+    }}
+    onDrop={dropFiles}
+  >
+    {draggingFiles && canAttach ? <div className="composer-drop-hint">
+      {draft.files.length >= limits.maxFilesPerMessage ? "Достигнут лимит вложений" : "Отпустите файлы, чтобы прикрепить"}
+    </div> : null}
     {!editing && reply ? <div className="editing-banner reply-banner">
       <Glyph name="reply" /><div className="editing-copy"><strong>Ответ{reply.available ? ` · ${reply.senderName}` : ""}</strong><small>{reply.available ? reply.text : "Сообщение удалено или недоступно"}</small></div>
       <button type="button" className="small-icon-button" onClick={onCancelReply} aria-label="Отменить ответ"><Glyph name="close" /></button>

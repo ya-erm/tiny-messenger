@@ -17,7 +17,7 @@ import {
   toGroupMessageRecord,
   visibleTo,
 } from "@/lib/store";
-import { cleanString, isUuid, validLength } from "@/lib/validation";
+import { cleanMessageText, cleanString, isUuid, validLength } from "@/lib/validation";
 
 export const GET = route(async (request) => {
   assertRateLimit(request, true);
@@ -51,7 +51,7 @@ export const POST = route(async (request) => {
   assertMessageRateLimit(request, authenticated.id);
   const body = await readJson(request);
   const groupId = cleanString(body.groupId);
-  const text = cleanString(body.text);
+  const text = cleanMessageText(body.text);
   const files = attachmentIds(body.attachmentIds);
   const clientRequestId = messageRequestId(body.clientRequestId);
   const replyToId = replyId(body.replyToId);

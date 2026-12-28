@@ -9,6 +9,10 @@ export function cleanString(value: unknown) {
   return typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
 }
 
+export function cleanMessageText(value: unknown) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
 export function cleanNickname(value: unknown) {
   return typeof value === "string" ? value.trim() : "";
 }

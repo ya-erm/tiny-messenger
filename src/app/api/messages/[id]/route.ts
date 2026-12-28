@@ -14,7 +14,7 @@ import {
   toMessageRecord,
   visibleTo,
 } from "@/lib/store";
-import { cleanString, isUuid, validLength } from "@/lib/validation";
+import { cleanMessageText, isUuid, validLength } from "@/lib/validation";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -42,7 +42,7 @@ export const PATCH = route<Context>(async (request, { params }) => {
   const { id } = await params;
   if (!isUuid(id)) throw new ApiError(400, "invalid_message_id", "Некорректный UUID сообщения");
   const body = await readJson(request);
-  const text = cleanString(body.text);
+  const text = cleanMessageText(body.text);
   if (!validLength(text, 1, LIMITS.message)) {
     throw new ApiError(422, "invalid_text", "Сообщение не должно быть пустым");
   }

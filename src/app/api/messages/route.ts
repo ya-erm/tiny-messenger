@@ -20,7 +20,7 @@ import {
   visibleTo,
 } from "@/lib/store";
 import type { ChoiceOption } from "@/lib/types";
-import { cleanString, isMessageKind, isUuid, validLength } from "@/lib/validation";
+import { cleanMessageText, cleanString, isMessageKind, isUuid, validLength } from "@/lib/validation";
 
 export const GET = route(async (request) => {
   assertRateLimit(request, true);
@@ -68,7 +68,7 @@ export const POST = route(async (request) => {
   assertMessageRateLimit(request, authenticated.id);
   const body = await readJson(request);
   const toUserId = cleanString(body.toUserId);
-  const text = cleanString(body.text);
+  const text = cleanMessageText(body.text);
   const kind = body.kind ?? "text";
   const files = attachmentIds(body.attachmentIds);
   const clientRequestId = messageRequestId(body.clientRequestId);

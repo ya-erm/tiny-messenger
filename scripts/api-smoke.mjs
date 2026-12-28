@@ -211,12 +211,13 @@ assert.equal(oldNickname.status, 404);
 const renamedBob = await api("/api/users?nickname=boris", { token: alice.token });
 assert.equal(renamedBob.user.id, bob.user.id);
 
+const multiline = "Первая строка\nВторая строка\n\n\n  Следующий абзац";
 const syncMessage = await api("/api/messages", {
   token: bob.token,
   method: "POST",
   body: JSON.stringify({
     toUserId: alice.user.id,
-    text: "Проверка sync",
+    text: multiline,
     kind: "text",
   }),
 });
@@ -226,6 +227,15 @@ const synced = await api("/api/sync", {
   body: JSON.stringify({ limit: 100 }),
 });
 assert.equal(synced.contacts[0].user.name, "Борис");
+assert.equal(synced.messages.find((message) => message.id === syncMessage.message.id).text, multiline);
+const editedText = "Правка\n\n" + multiline;
+await api(`/api/messages/${syncMessage.message.id}`, {
+  token: bob.token,
+  method: "PATCH",
+  body: JSON.stringify({ text: editedText }),
+});
+const editedMessage = await api(`/api/messages/${syncMessage.message.id}`, { token: alice.token });
+assert.equal(editedMessage.message.text, editedText);
 assert.equal(
   synced.messages.find((message) => message.id === syncMessage.message.id).status,
   "delivered",
@@ -264,7 +274,7 @@ assert.equal(outsiderGroup.status, 404);
 const groupHello = await api("/api/group-messages", {
   token: grace.token,
   method: "POST",
-  body: JSON.stringify({ groupId: group.id, text: "Привет всем" }),
+  body: JSON.stringify({ groupId: group.id, text: multiline }),
 });
 assert.equal(groupHello.message.status, "sent");
 const outsiderSend = await fetch(`${baseUrl}/api/group-messages`, {
@@ -278,6 +288,7 @@ assert.equal(outsiderSend.status, 404);
 const henrySync = await api("/api/sync", { token: henry.token, method: "POST", body: JSON.stringify({ limit: 100 }) });
 assert.equal(henrySync.groups[0].id, group.id);
 assert.equal(henrySync.groupMessages[0].id, groupHello.message.id);
+assert.equal(henrySync.groupMessages[0].text, multiline);
 assert.ok(henrySync.readStates.some((state) => state.chatId === group.id && state.lastDeliveredAt));
 const afterHenry = await api(`/api/group-messages?groupId=${group.id}`, { token: grace.token });
 assert.equal(afterHenry.messages[0].status, "sent");
@@ -312,9 +323,9 @@ assert.equal(foreignEdit.status, 403);
 const ownEdit = await api(`/api/group-messages/${henryReply.message.id}`, {
   token: henry.token,
   method: "PATCH",
-  body: JSON.stringify({ text: "Ответ!" }),
+  body: JSON.stringify({ text: editedText }),
 });
-assert.equal(ownEdit.message.text, "Ответ!");
+assert.equal(ownEdit.message.text, editedText);
 assert.ok(ownEdit.message.editedAt);
 const foreignDelete = await fetch(`${baseUrl}/api/group-messages`, {
   method: "DELETE",
