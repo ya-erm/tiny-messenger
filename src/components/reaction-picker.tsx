@@ -1,7 +1,7 @@
 "use client";
 
 import type { EmojiMartData } from "@emoji-mart/data";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Emoji } from "@/components/emoji";
 import { isReactionEmoji, POPULAR_REACTIONS, QUICK_REACTIONS, reactionLabel, type ReactionOption } from "@/lib/reactions";
 
@@ -40,12 +40,30 @@ export function ReactionPicker({ ownEmoji, disabled, onSelect, mode = "reaction"
 }) {
   const [expanded, setExpanded] = useState(mode === "insert");
   const [category, setCategory] = useState("popular");
+  const [tool, setTool] = useState<"search" | "skin" | null>(null);
+  const restoreFocus = useRef<typeof tool>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const skinButton = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState("");
   const [skin, setSkin] = useState(0);
   const [catalog, setCatalog] = useState<EmojiMartData | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const expandedId = useId();
+
+  useLayoutEffect(() => {
+    if (!tool && restoreFocus.current) {
+      const button = restoreFocus.current === "search" ? searchButton : skinButton;
+      button.current?.focus({ preventScroll: true });
+      restoreFocus.current = null;
+    }
+  }, [tool]);
+
+  function closeTool() {
+    restoreFocus.current = tool;
+    setTool(null);
+    setQuery("");
+  }
 
   useEffect(() => {
     if (!expanded || catalog) return;
@@ -115,40 +133,61 @@ export function ReactionPicker({ ownEmoji, disabled, onSelect, mode = "reaction"
         aria-label={expanded ? "Свернуть эмодзи" : "Все эмодзи"}
         aria-expanded={expanded}
         aria-controls={expandedId}
-        onClick={() => setExpanded((current) => !current)}
+        onClick={() => { setExpanded(!expanded); setTool(null); setQuery(""); }}
       ><svg viewBox="0 0 24 24" aria-hidden="true"><path d={expanded ? "m6 15 6-6 6 6" : "m6 9 6 6 6-6"} /></svg></button>
     </div>
     {expanded ? <div id={expandedId} className="reaction-expanded">
-      <input
-        className="reaction-search"
-        aria-label="Поиск эмодзи"
-        placeholder="Поиск или вставьте любой эмодзи"
-        value={query}
-        maxLength={64}
-        onChange={(event) => setQuery(event.target.value)}
-        onKeyDown={(event) => {
-          // Text fields keep their own cursor keys and Tab navigation.
-          if (event.key !== "Escape") event.stopPropagation();
-          if (event.key === "Enter" && mode === "insert") event.preventDefault();
-          if (event.key === "Enter" && pastedEmoji && !disabled) {
+      <div className="reaction-catalog-controls" onKeyDown={event => {
+        if (event.key === "Escape" && tool) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeTool();
+        } else if (event.key !== "Escape" && (event.target instanceof HTMLSelectElement || tool === "search" || event.key === "Tab")) {
+          event.stopPropagation();
+        }
+      }}>
+        {!tool && <>
+          <button ref={searchButton} type="button" className="reaction-search-toggle" aria-label="Поиск эмодзи" onClick={() => setTool("search")}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.75" /><path d="m16 16 5 5" /></svg>
+          </button>
+          <select aria-label="Категория эмодзи" value={category} onChange={event => setCategory(event.target.value)}>
+            <option value="popular">Популярные</option>
+            {catalog?.categories.map(({ id }) => <option key={id} value={id}>{CATEGORY_LABELS[id] ?? id}</option>)}
+          </select>
+          <button ref={skinButton} type="button" className="reaction-skin-select" aria-label="Оттенок кожи"
+            aria-description={SKIN_TONES[skin].label} onClick={() => setTool("skin")}>
+            <Emoji value={SKIN_TONES[skin].emoji} decorative />
+          </button>
+        </>}
+        {tool === "search" && <input
+          autoFocus
+          className="reaction-search"
+          aria-label="Поиск эмодзи"
+          placeholder="Поиск или вставка эмодзи"
+          value={query}
+          maxLength={64}
+          onChange={event => setQuery(event.target.value)}
+          onKeyDown={event => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
             event.preventDefault();
-            onSelect(pastedEmoji);
-          }
-        }}
-      />
-      <div className="reaction-catalog-controls" onKeyDown={(event) => { if (event.key !== "Escape") event.stopPropagation(); }}>
-        <div className="reaction-select"><select aria-label="Категория эмодзи" value={category} onChange={(event) => setCategory(event.target.value)}>
-          <option value="popular">Популярные</option>
-          {catalog?.categories.map(({ id }) => <option key={id} value={id}>{CATEGORY_LABELS[id] ?? id}</option>)}
-        </select></div>
-        <div className="reaction-select reaction-skin-select"><span className="reaction-skin-preview"><Emoji value={SKIN_TONES[skin].emoji} decorative /></span><select aria-label="Оттенок кожи" value={skin} onChange={(event) => setSkin(Number(event.target.value))}>
-          {SKIN_TONES.map(({ label }, index) => <option key={index} value={index}>{label}</option>)}
-        </select></div>
+            if (pastedEmoji && !disabled) onSelect(pastedEmoji);
+          }}
+        />}
+        {tool === "skin" && <div className="reaction-tones" role="group" aria-label="Оттенок кожи">
+          {SKIN_TONES.map(({ label, emoji }, index) => <button key={emoji} type="button"
+            aria-label={label} aria-pressed={skin === index} autoFocus={skin === index}
+            onClick={() => { setSkin(index); closeTool(); }}>
+            <Emoji value={emoji} decorative />
+          </button>)}
+        </div>}
+        {tool && <button type="button" aria-label={tool === "search" ? "Закрыть поиск" : "Закрыть выбор оттенка"} onClick={closeTool}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        </button>}
       </div>
-      <div className="reaction-grid" role="group" aria-label="Все эмодзи">
+      <div key={normalizedQuery || category} className="reaction-grid" role="group" aria-label="Все эмодзи">
         {options.map(emojiButton)}
+        {!options.length ? <p className="reaction-hint" role="status">Ничего не найдено. Можно вставить любой эмодзи.</p> : null}
       </div>
-      {!options.length ? <p className="reaction-hint">Ничего не найдено. Можно вставить любой эмодзи.</p> : null}
       {!catalog && !loadError ? <p className="reaction-hint" role="status">Загружаем полный каталог…</p> : null}
       {loadError ? <button type="button" onClick={() => { setLoadError(false); setLoadAttempt((current) => current + 1); }}>Повторить загрузку каталога</button> : null}
     </div> : null}

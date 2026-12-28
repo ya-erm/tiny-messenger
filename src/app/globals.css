@@ -848,17 +848,20 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .message-menu .reaction-picker button[aria-checked="true"] { background: var(--green-soft); box-shadow: inset 0 0 0 1px var(--green); }
 .reaction-expand svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; }
 .reaction-expanded { margin-top: 8px; }
-.reaction-search { width: 100%; min-height: 38px; padding: 9px 10px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 9px; font-size: 12px; }
-.reaction-catalog-controls { display: flex; gap: 6px; margin: 8px 0; }
-.reaction-select { position: relative; min-width: 0; flex: 0 0 76px; }
-.reaction-select:first-child { flex: 1; }
-.reaction-select::after { content: ""; position: absolute; top: 50%; right: 12px; width: 6px; height: 6px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
-.reaction-catalog-controls select { width: 100%; min-width: 0; min-height: 34px; appearance: none; padding: 5px 30px 5px 8px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 8px; font-size: 11px; }
-.reaction-select.reaction-skin-select { flex-basis: 150px; }
-.reaction-skin-select select { padding-left: 34px; text-overflow: ellipsis; }
-.reaction-skin-preview { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); font-size: 18px; pointer-events: none; }
-.reaction-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); align-content: start; gap: 2px; max-height: 216px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.reaction-hint { margin: 8px 4px; color: var(--muted); font-size: 11px; }
+.reaction-catalog-controls { display: flex; gap: 6px; margin-bottom: 8px; }
+.reaction-catalog-controls :is(button, select, input) { min-width: 0; height: 38px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 9px; }
+.reaction-catalog-controls :is(select, input) { flex: 1; padding: 0 10px; font-size: 13px; }
+.reaction-catalog-controls button { display: grid; place-items: center; flex: 0 0 38px; width: 38px; padding: 0; font-size: 20px; cursor: pointer; }
+.reaction-catalog-controls button:hover { background-color: var(--hover); }
+.reaction-catalog-controls :focus-visible { outline: 2px solid var(--green-ink); outline-offset: -2px; }
+.reaction-catalog-controls button svg { width: 19px; height: 19px; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; fill: none; }
+.reaction-catalog-controls .reaction-skin-select { flex-basis: 60px; }
+.reaction-catalog-controls :is(select, .reaction-skin-select) { appearance: none; background-image: var(--select-chevron); background-position: right 10px center; background-size: 14px 14px; background-repeat: no-repeat; padding: 0 30px 0 10px; cursor: pointer; }
+.reaction-tones { display: grid; flex: 1; min-width: 0; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
+.reaction-tones button { width: 100%; border-color: transparent; background: transparent; }
+.reaction-tones button[aria-pressed="true"] { background: var(--green-soft); border-color: var(--green-ink); }
+.reaction-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); align-content: start; gap: 2px; max-height: 208px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.reaction-hint { grid-column: 1 / -1; margin: 8px 4px; color: var(--muted); font-size: 11px; }
 .message-reactions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 .message-reaction { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; padding: 4px 8px; color: var(--ink); background: var(--hover); border: 1px solid var(--bubble-line); border-radius: 16px; font-size: 11px; font-weight: 700; cursor: pointer; }
 .message-reaction > span:first-child { font-size: 17px; }
@@ -1028,7 +1031,8 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .composer-emoji .reaction-picker { margin: 0; padding: 0; border: 0; }
 .composer-emoji .reaction-quick button, .composer-emoji .reaction-grid button { min-width: 0; min-height: 34px; padding: 2px; color: var(--ink); background: transparent; border: 0; border-radius: 7px; font-size: 24px; cursor: pointer; }
 .composer-emoji .reaction-quick button:hover, .composer-emoji .reaction-grid button:hover { background: var(--hover); }
-.composer-emoji .reaction-grid { max-height: 160px; }
+/* Keep the search field in place above the composer even with just one result. */
+.composer-emoji .reaction-grid { height: 178px; }
 .composer-poll-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--green-dark-ink); font-size: 11px; }
 .composer-poll-heading > span { color: var(--muted); font-size: 10px; }
 .composer-poll-heading > button { margin-left: auto; }
@@ -1052,7 +1056,7 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
      to override the generic mobile rule and trigger iOS focus zoom. */
   input:not([type="file"]):not([type="range"]), textarea, select,
   .message-editor, .field-label input, .option-fields input,
-  .reaction-search, .reaction-catalog-controls select { font-size: 16px; }
+  .reaction-catalog-controls .reaction-search { font-size: 16px; }
 }
 
 /* Reply previews use the same bounded width in peer/group and outgoing bubbles. */
@@ -1346,8 +1350,7 @@ button.admin-timeline-device:not(:disabled):hover { color: var(--green-ink); }
 /* Identical chevrons and comfortable text/edge spacing on dropdown controls. */
 :root { --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23738078' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E"); }
 [data-theme="dark"] { --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2393a19a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E"); }
-select, .admin-zone-control select, .api-channel-controls select, .reaction-catalog-controls select, .voice-device-select select { appearance: none; background-image: var(--select-chevron); background-repeat: no-repeat; background-size: 14px 14px; background-position: right 14px center; padding-right: 40px; }
-.reaction-select::after { display: none; }
+select, .admin-zone-control select, .api-channel-controls select, .voice-device-select select { appearance: none; background-image: var(--select-chevron); background-repeat: no-repeat; background-size: 14px 14px; background-position: right 14px center; padding-right: 40px; }
 .admin-range-trigger { padding-right: 14px; }
 .admin-header-actions { align-items: flex-end; }
 

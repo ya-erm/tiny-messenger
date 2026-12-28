@@ -40,6 +40,53 @@ try {
   const contact = page.locator(".contact-row").first();
   const settings = page.getByRole("button", { name: "Настройки", exact: true });
   const body = page.locator(".message-text").first();
+  async function checkToolbar(picker, mode) {
+    const controls = picker.locator(".reaction-catalog-controls");
+    const category = controls.getByLabel("Категория эмодзи");
+    const search = controls.getByRole("button", { name: "Поиск эмодзи" });
+    const input = controls.getByRole("textbox", { name: "Поиск эмодзи" });
+    const tone = controls.getByRole("button", { name: "Оттенок кожи" });
+    const capture = async step => {
+      assert.ok(await controls.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight <= 40));
+      if (!process.env.SCREENSHOT_DIR) return;
+      await page.waitForFunction(el => [...el.querySelectorAll("img")].every(img => {
+        const grid = img.closest(".reaction-grid");
+        return (grid && img.getBoundingClientRect().top >= grid.getBoundingClientRect().bottom)
+          || (img.complete && img.naturalWidth > 0);
+      }), await picker.elementHandle());
+      await picker.screenshot({ path: `${process.env.SCREENSHOT_DIR}/${mode}-${step}-${process.env.TEST_BROWSER}.png` });
+    };
+    await category.locator("option[value=flags]").waitFor({ state: "attached" });
+    await capture("default");
+    await tone.click();
+    assert.equal(await controls.locator(".reaction-tones button").count(), 6);
+    await capture("tones");
+    await controls.getByRole("button", { name: "Средний", exact: true }).click();
+    assert.equal(await tone.textContent(), "🖐🏽");
+    assert.ok((await picker.locator(".reaction-quick").textContent()).includes("👍🏽"));
+    await category.selectOption("foods");
+    await search.click();
+    assert.ok(await input.evaluate(el => el === document.activeElement));
+    assert.equal(await category.count(), 0);
+    assert.equal(await tone.count(), 0);
+    await input.fill("кот");
+    await picker.locator(".reaction-grid button").filter({ hasText: "🐈" }).first().waitFor();
+    await capture("search");
+    const searchTop = (await input.boundingBox()).y;
+    await input.fill("zzzzzzzzzzzz");
+    await picker.getByText("Ничего не найдено.", { exact: false }).waitFor();
+    if (mode === "insert") assert.equal((await input.boundingBox()).y, searchTop);
+    await input.press("Escape");
+    assert.equal(await category.inputValue(), "foods");
+    assert.equal(await tone.textContent(), "🖐🏽");
+    assert.ok(await search.evaluate(el => el === document.activeElement));
+    await search.click();
+    assert.equal(await input.inputValue(), "");
+    await input.fill("🧑🏽‍💻");
+    assert.equal(await picker.locator(".reaction-grid").textContent(), "🧑🏽‍💻");
+    await controls.getByRole("button", { name: "Закрыть поиск" }).click();
+    assert.equal(await category.inputValue(), "foods");
+  }
   const styles = [["Apple", "apple"], ["Twemoji", "twemoji"], ["Fluent 3D", "fluent"], ["Системные", "system"]];
   for (const [label, pack] of styles) {
     if (mobile && !await settings.isVisible() && await page.locator(".mobile-back").isVisible()) await page.locator(".mobile-back").click();
@@ -83,11 +130,16 @@ try {
       await quick.locator("img").evaluateAll(images => Promise.all(images.map(img => img.decode())));
       await page.screenshot({ path: process.env.SCREENSHOT_DIR + "/chat-" + process.env.TEST_BROWSER + ".png" });
     }
+    if (pack === "apple") await checkToolbar(page.locator(".composer-emoji .reaction-picker"), "insert");
     await quick.getByRole("button").first().click();
     const input = page.getByRole("textbox", { name: "Сообщение", exact: true });
     assert.equal(await input.textContent(), "❤️");
     await input.fill("");
   }
+  await page.getByRole("button", { name: "Реакции и действия" }).first().click();
+  const menu = page.locator(".message-menu .reaction-picker");
+  await menu.getByRole("menuitem", { name: "Все эмодзи" }).click();
+  await checkToolbar(menu, "reaction");
   assert.deepEqual(errors, []);
-  console.log("Emoji defaults, preferences, text, reactions, fallback and reload passed");
+  console.log("Emoji styles, fallback, reload, compact controls, search and skin tones in both pickers passed");
 } finally { await browser.close(); }

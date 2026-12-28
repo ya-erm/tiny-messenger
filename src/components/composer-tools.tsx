@@ -42,10 +42,8 @@ export function ComposerTools({ limits, fileCount, disabled, editing, allowChoic
 
   useEffect(() => {
     if (!open) return;
-    // A touch opens the picker without summoning the software keyboard. Mouse
-    // and keyboard users keep the immediate search/menu focus, without panning
-    // the document to reveal an already visible control.
-    if (focusOnOpen.current) root.current?.querySelector<HTMLElement>(open === "emoji" ? ".reaction-search" : '[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
+    // Keep the software keyboard hidden until search is explicitly opened.
+    if (focusOnOpen.current) root.current?.querySelector<HTMLElement>(open === "emoji" ? ".reaction-search-toggle" : '[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
     const outside = (event: PointerEvent) => {
       if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(null);
     };
