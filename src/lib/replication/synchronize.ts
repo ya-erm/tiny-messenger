@@ -75,7 +75,7 @@ async function synchronize() {
   };
   for (const user of local.users) {const state=local.identities.find(item=>item.key==="identity-state:"+user.id); const claim=local.identities.find(item=>item.key==="nickname-claim:"+user.id),external=local.identities.find(item=>item.key==="external-users:"+user.id); note("users",user.id,{...user,...(state?{identity:JSON.parse(state.body)}:{}),...(claim?{nicknameClaim:JSON.parse(claim.body)}:{}),...(external?{externalIdentity:withExternalProfile(JSON.parse(external.body),JSON.parse(local.identities.find(item=>item.key==="external-profile:"+user.id)?.body||"null"))}:{})});}
   if (!config.relay) for (const user of local.users) note("contacts", user.id, { userId: user.id, contacts: local.contacts.filter((item) => item.ownerId === user.id)
-    .map((item) => ({ userId: item.userId, createdAt: item.createdAt, updatedAt: item.updatedAt, user: publicUser(toUserRecord(usersById.get(item.userId)!)) })) });
+    .map((item) => ({ userId: item.userId, alias: item.alias, createdAt: item.createdAt, updatedAt: item.updatedAt, user: publicUser(toUserRecord(usersById.get(item.userId)!)) })) });
   for (const item of local.contactVersions) note("contactOps", item.key, JSON.parse(item.body));
   const marks = new Map(local.marks.map((mark) => [mark.userId + ":" + mark.chatId, mark]));
   const receipts = new Map<string, { userId: string; peerId: string; delivered: string[]; read: string[] }>();

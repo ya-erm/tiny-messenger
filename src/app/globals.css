@@ -172,42 +172,39 @@ button { color: inherit; }
 /* Repeated taps activate controls without the browser's double-tap zoom.
    Panning and deliberate pinch zoom remain available. */
 button, a, input, textarea, select, [role="button"] { touch-action: manipulation; }
-[data-tooltip] { position: relative; }
-[data-tooltip]::before,
-[data-tooltip]::after { position: absolute; z-index: 100; left: 50%; pointer-events: none; opacity: 0; transform: translate(-50%, 4px); transition: opacity .08s ease, transform .08s ease; transition-delay: 0s; }
-[data-tooltip]::after { content: attr(data-tooltip); width: max-content; max-width: 190px; bottom: calc(100% + 8px); padding: 6px 8px; color: #fff; background: var(--inverse); border: 1px solid rgba(255,255,255,.08); border-radius: 7px; box-shadow: 0 7px 18px rgba(24,34,28,.2); font-size: 9px; font-weight: 700; line-height: 1.25; text-align: center; text-transform: none; white-space: normal; }
-[data-tooltip]::before { content: ""; bottom: calc(100% + 4px); border: 4px solid transparent; border-top-color: var(--inverse); transform: translate(-50%, 4px); }
-[data-tooltip]:focus-visible::before,
-[data-tooltip]:focus-visible::after { opacity: 1; transform: translate(-50%, 0); transition-delay: .06s; }
-@media (hover: hover) and (pointer: fine) {
-  [data-tooltip]:hover::before, [data-tooltip]:hover::after { opacity: 1; transform: translate(-50%, 0); transition-delay: .06s; }
+.app-tooltip {
+  position: fixed;
+  inset: auto;
+  z-index: 10000;
+  margin: 0;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 6px 9px;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  pointer-events: none;
+  background: var(--inverse);
+  color: white;
+  border: 0;
+  border-radius: 7px;
+  box-shadow: 0 5px 14px rgba(24,34,28,.18);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
 }
-/* Touch browsers can retain :hover after a tap, even on a disabled send button.
-   Icon controls keep their accessible names; tooltips are for mouse/keyboard. */
-@media (hover: none), (pointer: coarse) {
-  [data-tooltip]::before, [data-tooltip]::after { display: none; }
+.app-tooltip::after {
+  content: "";
+  position: absolute;
+  left: var(--arrow-x);
+  width: 7px;
+  height: 7px;
+  transform: translateX(-50%) rotate(45deg);
+  background: inherit;
 }
-[data-tooltip-position="bottom"]::after { top: calc(100% + 8px); bottom: auto; }
-[data-tooltip-position="bottom"]::before { top: calc(100% + 4px); bottom: auto; border-top-color: transparent; border-bottom-color: var(--inverse); }
-[data-tooltip-align="right"]::after { right: 0; left: auto; transform: translateY(4px); }
-[data-tooltip-align="right"]::before { right: 12px; left: auto; transform: translateY(4px); }
-[data-tooltip-align="right"]:hover::before,
-[data-tooltip-align="right"]:hover::after,
-[data-tooltip-align="right"]:focus-visible::before,
-[data-tooltip-align="right"]:focus-visible::after { transform: translateY(0); }
-[data-tooltip-align="left"]::after { left: 0; transform: translateY(4px); }
-[data-tooltip-align="left"]::before { left: 12px; transform: translateY(4px); }
-[data-tooltip-align="left"]:hover::before,
-[data-tooltip-align="left"]:hover::after,
-[data-tooltip-align="left"]:focus-visible::before,
-[data-tooltip-align="left"]:focus-visible::after { transform: translateY(0); }
-[data-tooltip][aria-expanded="true"]::before,
-[data-tooltip][aria-expanded="true"]::after { display: none; }
-/* A button keeps focus after a click, so its :focus-visible tooltip would stay
-   up while the pointer moves to a neighbour and opens a second one. Hover wins:
-   while any tooltip is hovered, every other one is suppressed. */
-body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::before,
-body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
+.app-tooltip[data-side="top"]::after { bottom: -3px; }
+.app-tooltip[data-side="bottom"]::after { top: -3px; }
 /* Lucide sizes follow the control, independently of the clickable area. */
 :root {
   --icon-inline: 16px;
@@ -265,19 +262,11 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .contact-row:hover { background: var(--hover); }
 .contact-row.selected { background: var(--green-soft); }
 .contact-row-actions-button { width: 38px; height: 38px; position: absolute; z-index: 2; top: 1px; right: 4px; display: grid; place-items: center; padding: 0; color: var(--green-ink); background: transparent; border: 0; opacity: 0; cursor: pointer; transition: opacity .1s ease; }
-/* The chip lives on a child, not ::before: the tooltip owns both pseudo-elements
-   of anything carrying data-tooltip, and sharing ::before painted the arrow and
-   the chip on top of each other. */
 .contact-row-actions-chip { width: 26px; height: 26px; display: grid; place-items: center; background: rgba(47,111,87,.08); border-radius: 9px; transition: background .1s ease; }
 .contact-row-shell:hover .contact-row-actions-button,
 .contact-row-shell:focus-within .contact-row-actions-button,
 .contact-row-shell.menu-open .contact-row-actions-button { opacity: 1; }
 .contact-row-actions-button:hover .contact-row-actions-chip { background: rgba(47,111,87,.16); }
-/* The chip is 26px centred in a 38px hit area, so the shared 8px offset would
-   read as 14px here. Pull both bubble and arrow back by that 6px so the gap
-   matches the header button, and the tooltip stays inside the row. */
-.contact-row-actions-button[data-tooltip]::after { top: calc(100% + 2px); }
-.contact-row-actions-button[data-tooltip]::before { top: calc(100% - 2px); }
 .contact-row-actions-button .glyph { --icon-size: var(--icon-inline); }
 .contact-row-shell:hover .contact-time,
 .contact-row-shell:focus-within .contact-time,
@@ -338,7 +327,7 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .selection-toolbar > strong { color: var(--muted); font-size: 10px; white-space: nowrap; }
 .header-icon-button, .danger-icon-button { width: 34px; height: 34px; display: grid; place-items: center; flex: 0 0 34px; padding: 0; background: transparent; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
 .header-icon-button { color: var(--label); }
-.voice-call-button, .header-icon-button[aria-expanded="true"] { color: var(--green-ink); background: var(--green-soft); border-color: var(--green-line); }
+.header-icon-button[aria-expanded="true"] { color: var(--green-ink); background: var(--green-soft); border-color: var(--green-line); }
 .header-icon-button:enabled:hover { color: var(--green-ink); background: var(--green-soft); border-color: var(--green-line); }
 .danger-icon-button { color: var(--danger-ink); border-color: var(--danger-line); }
 .danger-icon-button:enabled:hover { color: #fff; background: var(--danger); border-color: var(--danger); }
@@ -549,6 +538,11 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .action-dialog .cancel-button { color: var(--ink); background: var(--raised); border-color: var(--line); }
 .action-dialog .cancel-button:hover { background: var(--hover-warm); }
 .contact-card { height: 390px; min-height: 390px; display: flex; flex-direction: column; }
+.contact-identity { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; align-items: center; margin: 18px 0; font-size: 14px; overflow-wrap: anywhere; }
+.contact-identity small { display: block; color: var(--muted); margin-top: 3px; font-size: 11px; }
+.contact-name-card .form-hint { margin-top: 8px; }
+.contact-name-card .modal-header { gap: 8px; }
+.contact-name-card .modal-header h2 { flex: 1; }
 .contact-search-panel { min-height: 0; display: flex; flex: 1; flex-direction: column; }
 .contact-search-results { height: 176px; display: grid; align-content: start; gap: 7px; margin-top: 12px; overflow-y: auto; }
 .contact-search-placeholder { height: 176px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); text-align: center; }
@@ -802,7 +796,6 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
   .profile-share-icon { justify-self: end; }
   .profile-save-button { flex: 1; }
   .conversation-actions { gap: 4px; }
-  .conversation-actions .text-button { display: none; }
   .avatar-presets { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 
@@ -952,7 +945,9 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .attachment-symbol { display: inline-flex; opacity: .85; }
 .attachment-thumbnail { border: 0; padding: 0; background: transparent; cursor: pointer; flex: 0 0 64px; }
 .attachment-thumbnail img { display: block; width: 64px; height: 64px; object-fit: cover; border-radius: 8px; }
-.attachment-draft .attachment-thumbnail { flex-basis: 56px; height: 56px; border-radius: 9px; background: var(--hover); color: var(--muted); cursor: zoom-in; }
+.attachment-draft .attachment-thumbnail, .attachment-file-preview { flex: 0 0 56px; height: 56px; border-radius: 9px; background: var(--hover); color: var(--muted); }
+.attachment-draft button.attachment-thumbnail { cursor: zoom-in; }
+.attachment-file-preview { display: grid; place-items: center; }
 .attachment-draft .attachment-thumbnail img { width: 100%; height: 100%; border-radius: inherit; }
 .attachment-draft .attachment-thumbnail:focus-visible { outline: 2px solid var(--green-ink); outline-offset: -2px; }
 .attachment-image-card { flex-direction: column; gap: 6px; width: 360px; max-width: 100%; padding: 4px 0; }
@@ -1394,7 +1389,6 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .admin-timeline-tooltip strong { font-size: 12px; }
 .admin-timeline-tooltip small { opacity: .7; font-size: 10px; }
 
-[data-tooltip]::after { overflow-wrap: anywhere; white-space: pre-line; }
 .chart-tooltip { position: fixed; z-index: 10000; pointer-events: none; width: max-content; max-width: min(268px, calc(100vw - 16px)); padding: 9px 12px; border-radius: 8px; background: var(--inverse); color: #fff; font-size: 11px; line-height: 1.5; box-shadow: 0 7px 18px #0002; }
 
 /* Use the messenger's surfaces and theme tokens throughout administration. */

@@ -13,7 +13,7 @@ function renderParts(parts: TextPart[], disabled: boolean): ReactNode {
       return <Fragment key={index}>{links.map((part, i) => part.href && disabled
         ? <span key={i} className="message-link"><EmojiText text={part.text} /></span>
         : part.href
-        ? <a key={i} className="message-link" href={part.href} title={part.href} target="_blank" rel="noopener noreferrer"><EmojiText text={part.text} /></a>
+        ? <a key={i} className="message-link" href={part.href} data-tooltip={part.href} target="_blank" rel="noopener noreferrer"><EmojiText text={part.text} /></a>
         : <EmojiText key={i} text={part.text} />)}</Fragment>;
     }
     const Tag = format === "quote" ? "span" : format;

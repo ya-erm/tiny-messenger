@@ -1,0 +1,94 @@
+// Run against a local production build with a disposable migrated database.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const { chromium, webkit } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE || "playwright");
+const origin = new URL(process.env.TEST_BASE_URL).origin;
+assert.equal(new URL(origin).hostname, "127.0.0.1");
+async function api(path, body, token) {
+  const response = await fetch(origin + "/api/" + path, {
+    method: body ? "POST" : "GET",
+    headers: { "Content-Type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) },
+    body: JSON.stringify(body),
+  });
+  assert.ok(response.ok, path + " " + response.status);
+  return (await response.json()).data;
+}
+
+const browser = await (process.env.TEST_BROWSER === "webkit" ? webkit : chromium).launch();
+try {
+  for (const width of [1120, 375]) {
+    const me = await api("auth/register", { name: "Анна" });
+    const peer = await api("auth/register", { name: "Борис" });
+    await api("messages", { toUserId: me.user.id, text: "Привет!" }, peer.token);
+    const page = await browser.newPage({ viewport: { width, height: 740 }, serviceWorkers: "block", hasTouch: width < 600 });
+    page.setDefaultTimeout(8000);
+    await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.addInitScript(token => {
+      localStorage.setItem("tiny-messenger:v1:token", token);
+      localStorage.setItem("tiny-messenger:v2:channel", "vps-1");
+    }, me.token);
+    const open = async () => {
+      await page.goto(origin);
+      const row = page.locator(".contact-row").first();
+      await row.waitFor({ state: "attached" });
+      if (await row.isVisible()) await row.click();
+    };
+    const shot = async name => {
+      if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: process.env.SCREENSHOT_DIR + "/" + name + "-" + width + ".png" });
+    };
+    const header = page.locator(".conversation-header");
+    const actions = header.getByRole("button", { name: "Действия с диалогом" });
+    const dialog = page.locator(".contact-name-card");
+    const input = dialog.locator("input");
+    const save = async (alias, expected) => {
+      await input.fill(alias);
+      await dialog.locator("button[type=submit]").click();
+      await dialog.waitFor({ state: "detached" });
+      await header.getByText(expected, { exact: true }).waitFor();
+    };
+    await open();
+    assert.equal(await header.getByRole("button", { name: "Настройки звука" }).count(), 0);
+    await header.getByRole("button", { name: "Добавить в контакты" }).click();
+    assert.equal(await input.getAttribute("placeholder"), "Борис");
+    await input.fill("Боря из мастерской");
+    await shot("contact-add");
+    await save("Боря из мастерской", "Боря из мастерской");
+    const legacy = await api("contacts", { userId: peer.user.id }, me.token);
+    assert.equal(legacy.contact.alias, "Боря из мастерской");
+    assert.equal(legacy.contact.user.name, "Борис");
+    assert.deepEqual((await api("contacts", undefined, peer.token)).contacts, []);
+    await open();
+    await header.getByText("Боря из мастерской", { exact: true }).waitFor();
+    await page.locator(".message-sender").filter({ hasText: "Боря из мастерской" }).waitFor();
+    assert.equal(await header.getByRole("button", { name: "Добавить в контакты" }).count(), 0);
+    await actions.click();
+    await shot("contact-menu");
+    const edit = page.getByRole("menuitem", { name: "Изменить имя контакта" });
+    await edit.click();
+    assert.equal(await input.inputValue(), "Боря из мастерской");
+    await save("Боря", "Боря");
+    await actions.click();
+    await edit.click();
+    await save("", "Борис");
+    assert.equal((await api("contacts", undefined, me.token)).contacts[0].alias, null);
+    await actions.click();
+    await page.getByRole("menuitem", { name: "Настройки звука" }).click();
+    await page.locator(".voice-setup-card").waitFor();
+    await page.locator(".voice-setup-card .primary-button").click();
+    const another = await api("auth/register", { name: "Мария" });
+    if (await header.locator(".mobile-back").isVisible()) await header.locator(".mobile-back").click();
+    await page.getByRole("button", { name: "Добавить контакт", exact: true }).click();
+    await page.locator(".contact-card input").fill(another.user.id);
+    await page.locator(".contact-search-result").filter({ hasText: another.user.id }).click();
+    assert.equal(await input.getAttribute("placeholder"), "Мария");
+    await save("Маша", "Маша");
+    const saved = (await api("contacts", undefined, me.token)).contacts.find(item => item.userId === another.user.id);
+    assert.equal(saved.alias, "Маша");
+    assert.equal(saved.user.name, "Мария");
+    await page.close();
+    console.log("Contact name, owner isolation, reset and sound menu passed", width);
+  }
+} finally {
+  await browser.close();
+}

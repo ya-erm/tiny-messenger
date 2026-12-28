@@ -71,12 +71,15 @@ func (sv *Service) relayContact(ctx context.Context, input M) bool {
 			if previous == nil {
 				previous = M{"at": existing["updatedAt"], "id": ""}
 			}
+			if !own(op, "alias") {
+				op["alias"] = existing["alias"]
+			}
 		}
 		if s(previous, "at")+"|"+s(previous, "id") >= s(op, "at")+"|"+s(op, "id") {
 			return false
 		}
 		if !b(op, "deleted") {
-			contacts = append(contacts, M{"userId": contact, "user": publicUser(peer), "createdAt": op["createdAt"], "updatedAt": op["at"]})
+			contacts = append(contacts, M{"userId": contact, "user": publicUser(peer), "alias": op["alias"], "createdAt": op["createdAt"], "updatedAt": op["at"]})
 		}
 		state["contacts"] = contacts
 		tx.Put("contact-versions", key, op)

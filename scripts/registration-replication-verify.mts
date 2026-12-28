@@ -24,7 +24,17 @@ try{
  const a=registration('Cloud account','cloud_account'),created=await remote('/api/auth/register',a,'','POST',201);assert.equal(created.user.id,a.clientRequestId);assert.equal(created.token,a.registrationToken);
  assert.equal((await remote('/api/auth/register',a)).replayed,true);await remote('/api/auth/register',{...a,name:'Collision'},'','POST',409);await remote('/api/auth/register',registration('Duplicate','cloud_account'),'','POST',409);
  assert.equal((await remote('/api/auth/session',{token:created.token})).user.id,created.user.id);
- await remote('/api/contacts',{identifier:'@home'},created.token,'POST',201);
+ const saved=await remote('/api/contacts',{identifier:'@home',alias:'  Мой   друг '},created.token,'POST',201);
+ assert.equal(saved.contact.alias,'Мой друг');
+ assert.equal(saved.contact.user.name,'Home');
+ await drain();
+ const contactWhere={ownerId:created.user.id,userId:home.user.id};
+ assert.equal((await read(d=>d.contact.findFirstOrThrow({where:contactWhere}))).alias,'Мой друг');
+ await remote('/api/contacts',{identifier:'@home',alias:'я'.repeat(41)},created.token,'POST',422);
+ assert.equal((await remote('/api/contacts',{identifier:'@home'},created.token,'POST',201)).contact.alias,'Мой друг');
+ await remote('/api/contacts',{identifier:'@home',alias:''},created.token,'POST',201);
+ await drain();
+ assert.equal((await read(d=>d.contact.findFirstOrThrow({where:contactWhere}))).alias,null);
  await drain();assert.equal((await read(d=>d.user.findUniqueOrThrow({where:{id:created.user.id}}))).tokenHash,(await cloud.authenticate(created.token)).tokenHash);assert.equal(await read(d=>d.contact.count({where:{ownerId:created.user.id,userId:home.user.id}})),1);
  await remote('/api/messages',{toUserId:home.user.id,text:'New user independently online',clientRequestId:randomUUID()},created.token,'POST',201);await drain();assert.equal(await read(d=>d.message.count({where:{fromUserId:created.user.id,toUserId:home.user.id}})),1);
  await remote('/api/contacts/'+home.user.id,{},created.token,'DELETE');await drain();assert.equal(await read(d=>d.contact.count({where:{ownerId:created.user.id,userId:home.user.id}})),0);

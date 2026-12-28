@@ -490,7 +490,7 @@ function MessageSendStatus({ state, queuedAt, onRetry }: { state: "queued" | "fa
     return () => window.clearTimeout(timer);
   }, [state, queuedAt]);
   if (state === "failed") return <button type="button" className="message-send-error" onClick={onRetry}
-    aria-label="Не отправлено. Повторить отправку" title="Повторить отправку"><RotateCw size={14} aria-hidden="true" /></button>;
+    aria-label="Не отправлено. Повторить отправку" data-tooltip="Повторить отправку"><RotateCw size={14} aria-hidden="true" /></button>;
   return <span className="message-send-wait">
     {visibleAttempt === queuedAt && <span className="message-send-spinner" role="status" aria-label="Отправляется" />}
   </span>;
@@ -585,7 +585,7 @@ function AnswerBubble({
         {selectionMode ? <span className="message-selection-mark">{selected && <Glyph name="check" />}</span> : null}
         <span className="answer-sender">{answererName}</span>
         <div className="reply-preview">
-          <strong>{message.senderName}</strong>
+          <strong>{outgoing ? peerName : message.senderName}</strong>
           <p><MessageText text={message.text} disabled /></p>
         </div>
         <p className="answer-text"><EmojiText text={message.answer.label} /></p>
@@ -800,7 +800,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   useEffect(()=>{if(user?.id)enableImageCache(user.id);},[user?.id]);
   const { preference: themePreference, chooseTheme } = useThemePreference();
   const { enabled: messageSoundEnabled, choose: chooseMessageSound, observe: observeMessageSound, preview: previewMessageSound } = useMessageSound(user?.id, onIncomingMessage);
-  const [contactFormDefaultId, setContactFormDefaultId] = useState<string | null>(null);
+  const [contactForm, setContactForm] = useState<Peer | "search" | null>(null);
   const [showGroupForm, setShowGroupForm] = useState(false);
   const [membersGroupId, setMembersGroupId] = useState<string | null>(null);
   const [leaveGroupId, setLeaveGroupId] = useState<string | null>(null);
@@ -867,6 +867,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     restoreAttemptRef.current++; syncSequence.current++;
     window.localStorage.removeItem(TOKEN_KEY); activeTokenRef.current = "";
     void forgetCachedProfile(credential).catch(() => {});
+    setContactForm(null);
     setToken(""); setUser(null); setContacts([]); setMessages([]); setGroups([]);
     setGroupMessages([]); setHiddenPeerIds([]); setReadStates([]); setSelectedChat(null);
     setShowSettings(false); setNotice(""); setSignInAgain(signInAgainMessage(credential));
@@ -1004,6 +1005,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
         if (!current()) return;
         verified = true;
         if (cachedUserId && cachedUserId !== restored.id) {
+          setContactForm(null);
           syncSequence.current++; setContacts([]); setMessages([]); setGroups([]);
           setGroupMessages([]); setHiddenPeerIds([]); setReadStates([]); setSelectedChat(null);
         }
@@ -1379,11 +1381,12 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
 
 
   const peerProfiles = usePeerProfiles(user?.id || "", channel, phase === "ready", contacts, messages, request);
+  const aliases = useMemo(() => new Map(contacts.map(contact => [contact.userId, contact.alias])), [contacts]);
   const peers = useMemo<Peer[]>(() => {
     const result = new Map<string, Peer>();
     for (const contact of contacts) result.set(contact.userId, {
       id: contact.userId,
-      name: contact.user.name,
+      name: contact.alias || contact.user.name,
       nickname: contact.user.nickname,
       avatarUrl: contact.user.avatarUrl,
       avatarBackground: contact.user.avatarBackground,
@@ -1520,11 +1523,14 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     );
   }, [groupMessages, messages, selectedChat, user?.id]);
   const menuMessage = messageMenuId ? conversation.find((message) => message.id === messageMenuId) : undefined;
+  const senderAliases = useMemo(() => new Map(conversation.map(message =>
+    [message.id, aliases.get(message.fromUserId)])), [conversation, aliases]);
   const reactionGroups = useMemo(() => new Map(conversation.filter((message) => message.reactions.length > 0)
     .map((message) => [message.id, groupReactionAuthors(message.reactions)])), [conversation]);
   const knownReactionAuthors = useMemo(() => {
-    const profiles = new Map<string, ReactionAuthor>(contacts.map(({ userId, user }) => [userId, user]));
+    const profiles = new Map<string, ReactionAuthor>();
     for (const member of selectedGroup?.members ?? []) profiles.set(member.id, member);
+    for (const contact of contacts) profiles.set(contact.userId, contactProfile(contact));
     if (selectedPeer) profiles.set(selectedPeer.id, selectedPeer);
     if (user) profiles.set(user.id, user);
     return profiles;
@@ -1756,6 +1762,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     window.localStorage.removeItem(TOKEN_KEY);
     notificationFocusRef.current = null; setPendingNotification(null); setFocusedNotification(null);
     syncSequence.current++; initialPeerSelectionHandledRef.current = false;
+    setContactForm(null);
     setToken(""); setUser(null); setContacts([]); setMessages([]); setHiddenPeerIds([]);
     setGroups([]); setGroupMessages([]); setReadStates([]); setSelectedChat(null);
     setShowSettings(false); setPhase("welcome");
@@ -1778,18 +1785,18 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     }
   }
 
-  async function addContact(identifier: string) {
+  async function addContact(identifier: string, alias?: string) {
     setBusy(true);
     try {
       const data = await request<{ contact: PublicContact }>("/api/contacts", {
         method: "POST",
-        body: JSON.stringify({ identifier: identifier.trim() }),
+        body: JSON.stringify({ identifier: identifier.trim(), alias }),
       });
       await refreshState();
       setSelectedMessageIds(null);
       setSelectedChat({ kind: "peer", id: data.contact.userId });
-      setContactFormDefaultId(null);
-      setNotice("Контакт добавлен");
+      setContactForm(null);
+      setNotice(contacts.some(contact => contact.userId === data.contact.userId) ? "Контакт обновлён" : "Контакт добавлен");
     } catch (error) {
       setNotice((error as Error).message);
     } finally {
@@ -2187,7 +2194,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
             <span>Диалоги</span>
             <span className="contacts-title-actions">
               <button className="small-icon-button" onClick={() => setShowGroupForm(true)} aria-label="Создать группу" data-tooltip="Создать группу" data-tooltip-position="bottom"><Glyph name="users" /></button>
-              <button className="small-icon-button" onClick={() => setContactFormDefaultId("")} aria-label="Добавить контакт" data-tooltip="Добавить контакт" data-tooltip-position="bottom"><Glyph name="addContact" /></button>
+              <button className="small-icon-button" onClick={() => setContactForm("search")} aria-label="Добавить контакт" data-tooltip="Добавить контакт" data-tooltip-position="bottom"><Glyph name="addContact" /></button>
             </span>
           </div>
           <div className="contact-list">
@@ -2199,7 +2206,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
               const attachment = !lastText && last?.attachments?.[0];
               const summary = lastText || (attachment && attachment.originalName);
               const preview = last
-                ? group ? `${last.fromUserId === user.id ? "Вы" : last.senderName}: ${summary ?? ""}` : summary
+                ? group ? `${last.fromUserId === user.id ? "Вы" : aliases.get(last.fromUserId) || last.senderName}: ${summary ?? ""}` : summary
                 : group ? pluralize(group.members.length, ["участник", "участника", "участников"]) : peer && !peer.saved ? "Не сохранён" : null;
               const openActions = () => {
                 setSelectedMessageIds(null);
@@ -2294,7 +2301,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
             })}
           </div>
           <div className="sidebar-actions">
-            <button className="add-contact-button" onClick={() => setContactFormDefaultId("")}><Glyph name="addContact" /> Новый контакт</button>
+            <button className="add-contact-button" onClick={() => setContactForm("search")}><Glyph name="addContact" /> Новый контакт</button>
             <button className="add-contact-button" onClick={() => setShowGroupForm(true)}><Glyph name="users" /> Новая группа</button>
           </div>
         </aside>
@@ -2309,7 +2316,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
             onSend={sendMessage}
             reply={replyTarget?.chat === chatKey(selectedEntry.ref) ? (() => {
               const original = conversation.find((message) => message.id === replyTarget.id);
-              return original ? { id: original.id, available: true, senderName: original.senderName, quoteStart: replyTarget.quote?.quoteStart,
+              return original ? { id: original.id, available: true, senderName: aliases.get(original.fromUserId) || original.senderName, quoteStart: replyTarget.quote?.quoteStart,
                 text: replyTarget.quote?.text ?? (plainMessage(original.text) || original.attachments?.[0]?.originalName || "Вложение") }
                 : { id: replyTarget.id, available: false };
             })() : null}
@@ -2349,16 +2356,14 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                 </div>
               ) : (
                 <div className="conversation-actions">
-                  {selectedPeer && !selectedPeer.saved && <button className="text-button" onClick={() => setContactFormDefaultId(selectedPeer.id)}>Сохранить</button>}
-                  {selectedPeer ? <button
+                  {selectedPeer && !selectedPeer.saved && <button
                     type="button"
                     className="header-icon-button"
-                    disabled={voice.setupBusy}
-                    onClick={voice.openSetup}
-                    aria-label="Настройки звука"
-                    data-tooltip="Настройки звука"
+                    onClick={() => setContactForm(selectedPeer)}
+                    aria-label="Добавить в контакты"
+                    data-tooltip="Добавить в контакты"
                     data-tooltip-position="bottom"
-                  ><Glyph name="audio" /></button> : null}
+                  ><Glyph name="addContact" /></button>}
                   {selectedPeer ? <button
                     type="button"
                     className="header-icon-button voice-call-button"
@@ -2393,6 +2398,18 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                       <Glyph name="more" />
                     </button>
                     {showConversationActions ? <div className="conversation-actions-popover" role="menu">
+                      {selectedPeer?.saved && <button type="button" role="menuitem" onClick={() => {
+                        setShowConversationActions(false);
+                        setContactForm(selectedPeer);
+                      }}>
+                        <Glyph name="edit" />Изменить имя контакта
+                      </button>}
+                      {selectedPeer && <button type="button" role="menuitem" disabled={voice.setupBusy} onClick={() => {
+                        setShowConversationActions(false);
+                        voice.openSetup();
+                      }}>
+                        <Glyph name="audio" />Настройки звука
+                      </button>}
                       <button
                         type="button"
                         role="menuitem"
@@ -2455,6 +2472,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                 const selectionMode = selectedMessageIds !== null && !localSend;
                 const toggleSelection = () => toggleMessageSelection(message.id);
                 const direct = isDirectMessage(message) ? message : null;
+                const replyAlias = message.reply?.available && senderAliases.get(message.reply.id);
                 if (isAnswer) return direct && selectedPeer ? <AnswerBubble key={`${message.id}:answer`} message={direct} currentUserId={user.id} currentUserName={user.name} peerName={selectedPeer.name} selectionMode={selectionMode} selected={selected} onToggle={toggleSelection} /> : null;
                 const plainText = !direct || direct.kind === "text";
                 const reactionsByEmoji = reactionGroups.get(message.id);
@@ -2514,8 +2532,8 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                         onClick={(event) => openMessageMenu(message.id, event.currentTarget.closest(".message-bubble") as HTMLElement, event.currentTarget)}
                       ><Glyph name={localSend ? "more" : "smile"} /></button> : null}
                       {selectionMode ? <span className="message-selection-mark">{selected && <Glyph name="check" />}</span> : null}
-                      {showSender && <span className="message-sender">{message.senderName}</span>}
-                      {message.replyToId && <ReplyPreview reply={message.reply} disabled={selectionMode} onOpen={() => {
+                      {showSender && <span className="message-sender">{aliases.get(message.fromUserId) || message.senderName}</span>}
+                      {message.replyToId && <ReplyPreview reply={replyAlias && message.reply ? { ...message.reply, senderName: replyAlias } : message.reply} disabled={selectionMode} onOpen={() => {
                         const id = message.replyToId!;
                         const quote = message.reply?.quoteStart !== undefined && message.reply.text
                           ? { id, text: message.reply.text, quoteStart: message.reply.quoteStart } : undefined;
@@ -2641,7 +2659,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
       <VoiceExperienceUi voice={voice} />
       {installHelp}
 
-      {contactFormDefaultId !== null && <ContactDialog defaultId={contactFormDefaultId} busy={busy} request={request} onClose={() => setContactFormDefaultId(null)} onSubmit={addContact} />}
+      {contactForm && <ContactDialog initial={contactForm} contacts={contacts} busy={busy} request={request} onClose={() => setContactForm(null)} onSubmit={addContact} />}
       {showGroupForm && <GroupDialog busy={busy} request={request} contacts={contacts} onClose={() => setShowGroupForm(false)} onSubmit={createGroup} />}
       {membersGroup && <GroupMembersDialog
         group={membersGroup}
@@ -3130,14 +3148,27 @@ function ConversationPanel({ children, chat, request, busy, sendCooldownSeconds,
   </section>;
 }
 
-function ContactDialog({ defaultId, busy, request, onClose, onSubmit }: { defaultId: string; busy: boolean; request: <T>(path: string, init?: RequestInit) => Promise<T>; onClose: () => void; onSubmit: (id: string) => void }) {
-  const [value, setValue] = useState(defaultId);
+function contactProfile(contact: PublicContact): PublicUser {
+  return contact.alias ? { ...contact.user, name: contact.alias } : contact.user;
+}
+
+function ContactDialog({ initial, contacts, busy, request, onClose, onSubmit }: {
+  initial: Peer | "search";
+  contacts: PublicContact[];
+  busy: boolean;
+  request: <T>(path: string, init?: RequestInit) => Promise<T>;
+  onClose: () => void;
+  onSubmit: (id: string, alias: string) => void;
+}) {
+  const [candidate, setCandidate] = useState<Peer | PublicUser | null>(initial === "search" ? null : initial);
+  const [value, setValue] = useState("");
   const [results, setResults] = useState<PublicUser[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
   const query = value.trim();
 
   useEffect(() => {
+    if (candidate) return;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => {
       setSearching(true);
@@ -3162,7 +3193,35 @@ function ContactDialog({ defaultId, busy, request, onClose, onSubmit }: { defaul
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [query, request]);
+  }, [candidate, query, request]);
+
+  if (candidate) {
+    const existing = contacts.find(contact => contact.userId === candidate.id);
+    const profile = existing?.user ?? candidate;
+    return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
+      <form className="modal-card contact-name-card" role="dialog" aria-modal="true" aria-labelledby="contact-name-title"
+        onSubmit={event => {
+          event.preventDefault();
+          if (!busy) onSubmit(profile.id, String(new FormData(event.currentTarget).get("alias") ?? "").trim());
+        }}>
+        <div className="modal-header">
+          {initial === "search" && <button type="button" className="modal-back" aria-label="Назад к поиску" disabled={busy} onClick={() => setCandidate(null)}><Glyph name="back" /></button>}
+          <h2 id="contact-name-title">{existing ? "Изменить имя контакта" : "Добавить в контакты"}</h2>
+          <button type="button" className="modal-close" disabled={busy} onClick={onClose} aria-label="Закрыть"><Glyph name="close" /></button>
+        </div>
+        <div className="contact-identity">
+          <Avatar name={profile.name} avatarUrl={profile.avatarUrl} avatarBackground={profile.avatarBackground} className="contact-search-avatar" />
+          <div><strong>{profile.name}</strong><small>{profile.nickname ? "@" + profile.nickname : profile.id}</small></div>
+        </div>
+        <label className="field-label">Имя в моих контактах
+          <input autoFocus name="alias" autoComplete="off" maxLength={LIMITS.contactAlias} defaultValue={existing?.alias || ""}
+            placeholder={profile.name} aria-describedby="contact-name-hint" />
+        </label>
+        <p className="form-hint" id="contact-name-hint">Это имя видно только вам. Оставьте поле пустым, чтобы использовать имя из профиля.</p>
+        <button type="submit" className="primary-button wide" disabled={busy}>{existing ? "Сохранить" : "Добавить в контакты"}</button>
+      </form>
+    </div>;
+  }
 
   return (
     <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
@@ -3196,13 +3255,13 @@ function ContactDialog({ defaultId, busy, request, onClose, onSubmit }: { defaul
             {!searching && query && !searchError && results.length === 0 ? <p className="contact-search-status">Никого не нашли</p> : null}
             {searchError ? <p className="contact-search-status error">{searchError}</p> : null}
             {!searching && results.map((candidate) => (
-              <button key={candidate.id} type="button" className="contact-search-result" disabled={busy} onClick={() => void onSubmit(candidate.id)}>
+              <button key={candidate.id} type="button" className="contact-search-result" disabled={busy} onClick={() => setCandidate(candidate)}>
                 <Avatar name={candidate.name} avatarUrl={candidate.avatarUrl} avatarBackground={candidate.avatarBackground} className="contact-search-avatar" />
                 <span>
                   <strong>{candidate.name}</strong>
                   <small>{candidate.nickname ? `@${candidate.nickname} · ` : ""}{candidate.id}</small>
                 </span>
-                <span className="contact-add-label">Добавить</span>
+                <span className="contact-add-label">Выбрать</span>
               </button>
             ))}
           </div>
@@ -3260,7 +3319,11 @@ function UserSearch({ request, contacts, exclude, disabled, pickLabel, onPick }:
     };
   }, [query, request]);
 
-  const candidates = (query ? results : contacts).filter((candidate) => !exclude.has(candidate.id));
+  const saved = new Map(contacts.map(contact => [contact.id, contact]));
+  const matches = new Map(contacts.filter(contact => contact.name.toLowerCase().includes(query.toLowerCase()))
+    .map(contact => [contact.id, contact]));
+  if (query) for (const result of results) matches.set(result.id, saved.get(result.id) ?? result);
+  const candidates = [...matches.values()].filter(candidate => !exclude.has(candidate.id));
 
   return (
     <div className="user-search">
@@ -3350,7 +3413,7 @@ function GroupDialog({ busy, request, contacts, onClose, onSubmit }: {
 }) {
   const [name, setName] = useState("");
   const [members, setMembers] = useState<PublicUser[]>([]);
-  const contactUsers = useMemo(() => contacts.map((contact) => contact.user), [contacts]);
+  const contactUsers = useMemo(() => contacts.map(contactProfile), [contacts]);
   const exclude = useMemo(() => new Set(members.map((member) => member.id)), [members]);
   const ready = Boolean(name.trim()) && members.length > 0;
 
@@ -3404,7 +3467,7 @@ function GroupMembersDialog({ group, userId, request, contacts, setNotice, onCha
   const [avatarBackground, setAvatarBackground] = useState(group.avatarBackground ?? "");
   const [editingAvatar, setEditingAvatar] = useState(false);
   const [busy, setBusy] = useState(false);
-  const contactUsers = useMemo(() => contacts.map((contact) => contact.user), [contacts]);
+  const contactUsers = useMemo(() => contacts.map(contactProfile), [contacts]);
   const exclude = useMemo(() => new Set(group.members.map((member) => member.id)), [group.members]);
 
   async function run(action: () => Promise<unknown>, done: string) {
@@ -3484,7 +3547,7 @@ function GroupMembersDialog({ group, userId, request, contacts, setNotice, onCha
         </div>}
         <p className="group-section-title">{pluralize(group.members.length, ["участник", "участника", "участников"])}</p>
         <div className="member-list">
-          {group.members.map((member) => (
+          {group.members.map(profile => contactUsers.find(contact => contact.id === profile.id) ?? profile).map((member) => (
             <div key={member.id} className="contact-search-result member-row">
               <Avatar name={member.name} avatarUrl={member.avatarUrl} avatarBackground={member.avatarBackground} className="contact-search-avatar" />
               <span>

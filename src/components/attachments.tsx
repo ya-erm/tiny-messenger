@@ -194,7 +194,7 @@ function AttachmentViewer({ name, src, thumbnail, error, onError, onClose, navig
     }}
     onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
     <div className="attachment-viewer-bar">
-      <strong>{name}</strong>
+      <strong data-tooltip={name} data-tooltip-overflow>{name}</strong>
       <button type="button" onClick={() => dialog.current?.close()} aria-label="Закрыть предпросмотр"><X aria-hidden="true" /></button>
     </div>
     {children ?? <div className="image-viewer-stage" data-gallery={gallery ? "" : undefined}
@@ -285,6 +285,12 @@ function draftDetails(item: DraftFile, editing: boolean) {
   return `${item.originalSize ? formatFileSize(item.originalSize) + " → " : ""}${size} · Готов к отправке`;
 }
 
+function FilePreview({ video }: { video: boolean }) {
+  return <span className="attachment-file-preview" aria-hidden="true">
+    {video ? <FileVideo size={26} /> : <FileIcon size={26} />}
+  </span>;
+}
+
 export function AttachmentDrafts({ draft, disabled, editing }: { draft: ReturnType<typeof useAttachmentDraft>; disabled: boolean; editing?: EditingFiles }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -305,16 +311,16 @@ export function AttachmentDrafts({ draft, disabled, editing }: { draft: ReturnTy
     {draft.selectionError ? <p className="attachment-error" role="alert">{draft.selectionError}</p> : null}
     {rows.map(({ original, item }) => <div className="attachment-draft" data-state={item?.state} key={original?.id ?? item?.localId}>
       {item ? <>
-        {attachmentPreview(item.file.type) === "image" ? <DraftImage file={item.file} onOpen={() => setOpenId(item.localId)} /> : null}
+        {attachmentPreview(item.file.type) === "image" ? <DraftImage file={item.file} onOpen={() => setOpenId(item.localId)} /> : <FilePreview video={attachmentPreview(item.file.type) === "video"} />}
         <div className="attachment-copy">
-          <strong data-tooltip={item.file.name}>{item.file.name}</strong>
+          <strong data-tooltip={item.file.name} data-tooltip-overflow>{item.file.name}</strong>
           <small aria-live="polite">{draftDetails(item, Boolean(editing))}</small>
           {!original && item.preparationNote ? <small>{item.preparationNote}</small> : null}
           {item.state === "uploading" ? <progress value={item.progress} max={100} aria-label={`Загрузка ${item.file.name}`} /> : null}
         </div>
       </> : original && editing ? <>
-        {original.preview === "image" ? <OriginalThumbnail file={original} userId={editing.userId} request={editing.request} /> : null}
-        <div className="attachment-copy"><strong data-tooltip={original.originalName}>{original.originalName}</strong><small>{formatFileSize(original.size)}</small></div>
+        {original.preview === "image" ? <OriginalThumbnail file={original} userId={editing.userId} request={editing.request} /> : <FilePreview video={original.preview === "video"} />}
+        <div className="attachment-copy"><strong data-tooltip={original.originalName} data-tooltip-overflow>{original.originalName}</strong><small>{formatFileSize(original.size)}</small></div>
       </> : null}
       {item?.state === "error" ? <button type="button" disabled={disabled} onClick={() => void draft.retry(item.localId)}>Повторить</button> : null}
       <div className="composer-tools">
@@ -340,7 +346,7 @@ function AttachmentAction({ icon, label, fileName, disabled, onClick }: {
 }) {
   const Icon = { replace: ArrowRightLeft, remove: Trash2, undo: Undo2 }[icon];
   return <button type="button" className={`composer-tool attachment-${icon}`} disabled={disabled} onClick={onClick}
-    title={label} aria-label={`${label} ${fileName}`}>
+    data-tooltip={label} aria-label={`${label} ${fileName}`}>
     <Icon aria-hidden="true" />
   </button>;
 }
@@ -458,7 +464,7 @@ export function AttachmentCard({ file, attachments, request, disabled, meta, use
   return <div ref={card} className={`attachment-card${file.preview === "image" ? " attachment-image-card" : ""}`} onClick={(event) => { if (!disabled) event.stopPropagation(); }} onContextMenu={(event) => event.stopPropagation()} onPointerDown={(event) => { if (!disabled) event.stopPropagation(); }}>
     {file.preview === "image" ? <>
       <div className="attachment-image-header">
-        <div className="attachment-image-title"><strong data-tooltip={file.originalName}>{file.originalName}</strong><small className="attachment-image-size">{formatFileSize(file.size)}</small>{meta}</div>
+        <div className="attachment-image-title"><strong data-tooltip={file.originalName} data-tooltip-overflow>{file.originalName}</strong><small className="attachment-image-size">{formatFileSize(file.size)}</small>{meta}</div>
         <button type="button" className="attachment-download" disabled={disabled || busy} onClick={() => void download()} aria-label={`Скачать ${file.originalName}`} data-tooltip="Скачать">
           <Download aria-hidden="true" />
         </button>
@@ -469,7 +475,7 @@ export function AttachmentCard({ file, attachments, request, disabled, meta, use
       {error ? <p className="attachment-error" role="alert">{error}</p> : null}
     </> : <>
       <span className="attachment-symbol" aria-hidden="true">{file.preview === "video" ? <FileVideo size={26} /> : <FileIcon size={26} />}</span>
-      <div className="attachment-copy"><strong data-tooltip={file.originalName}>{file.originalName}</strong><small>{formatFileSize(file.size)}</small><div className="attachment-actions">
+      <div className="attachment-copy"><strong data-tooltip={file.originalName} data-tooltip-overflow>{file.originalName}</strong><small>{formatFileSize(file.size)}</small><div className="attachment-actions">
         {file.preview ? <button type="button" disabled={disabled || busy} onClick={() => void preview()}>Смотреть видео</button> : null}
         <button type="button" disabled={disabled || busy} onClick={() => void download()}>Скачать</button>
       </div>{error ? <p className="attachment-error" role="alert">{error}</p> : null}</div>

@@ -22,9 +22,9 @@ const schema = new Schema({
     code: { code: true, excludes: "_", toDOM: () => ["code", 0], parseDOM: [{ tag: "code" }] },
     link: {
       attrs: { href: {} }, inclusive: false,
-      toDOM: mark => ["a", { title: mark.attrs.href, class: "message-link" }, 0],
-      parseDOM: [{ tag: "a[title]", getAttrs: el => {
-        const href = linkUrl(el.title);
+      toDOM: mark => ["a", { "data-tooltip": mark.attrs.href, class: "message-link" }, 0],
+      parseDOM: [{ tag: "a[data-tooltip]", getAttrs: el => {
+        const href = linkUrl(el.dataset.tooltip ?? "");
         return href ? { href } : false;
       } }],
     },

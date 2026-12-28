@@ -49,6 +49,9 @@ func parseUser(v M) M {
 	return pick(v, "id", "name", "nickname", "avatarUrl", "avatarBackground", "tokenHash", "createdAt", "updatedAt")
 }
 func parseContact(v M) M {
+	if alias, ok := v["alias"].(string); v["alias"] != nil && (!ok || len([]rune(alias)) > 40) {
+		invalid("contact alias")
+	}
 	if v == nil || !validUUID(v["id"]) || !validUUID(v["ownerId"]) || !validUUID(v["userId"]) || s(v, "ownerId") == s(v, "userId") || !validUTC(v["at"]) || !validUTC(v["createdAt"]) {
 		invalid("contact operation")
 	}

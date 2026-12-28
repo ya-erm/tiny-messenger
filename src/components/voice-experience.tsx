@@ -665,7 +665,7 @@ export function useVoiceExperience({
     presence,
     session,
     sessionPeer,
-    invitation,
+    invitation: invitation && { ...invitation, peerName: peers.find(peer => peer.id === invitation.peerUserId)?.name ?? invitation.peerName },
     muted,
     remoteVolume,
     ringtone,
@@ -722,7 +722,7 @@ export function useVoiceExperience({
     audioInputs, audioOutputs, closeSetup, connectionState, inputDeviceId, invitation,
     audioBlocked, muted, outputDeviceId, outputPickerAvailable, outputSelectable, prepare, presence, remoteVolume,
     onNotice, openSetup, request, requestOutputDevice, resumeAudio, rtcState, session, setInputDevice, setOutputDevice,
-    sessionPeer, setRemoteVolume, setupBusy, setupOpen, stopMedia, ringtone,
+    peers, sessionPeer, setRemoteVolume, setupBusy, setupOpen, stopMedia, ringtone,
   ]);
 }
 
@@ -741,7 +741,7 @@ export function VoiceExperienceUi({ voice }: { voice: VoiceExperienceController 
     <audio ref={voice.remoteAudioRef} autoPlay playsInline />
     {voice.session ? <aside className="voice-dock" aria-label="Текущий голосовой чат">
       {voice.sessionPeer ? <VoicePeerAvatar peer={voice.sessionPeer} connected={voice.rtcState === "connected"} /> : null}
-      <span className="voice-dock-copy"><strong>{voice.session.peerName}</strong><small>{stateLabel}</small></span>
+      <span className="voice-dock-copy"><strong>{voice.sessionPeer?.name ?? voice.session.peerName}</strong><small>{stateLabel}</small></span>
       {!voice.session.owner ? <button type="button" onClick={() => voice.requestJoin(voice.session!.id)}>Вернуться</button> : null}
       {voice.audioBlocked ? <button type="button" onClick={voice.resumeAudio}>Включить звук</button> : null}
       {voice.session.owner ? <>

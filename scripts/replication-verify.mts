@@ -51,7 +51,7 @@ try {
   process.env.TM_REPLICATION_CONFIG = directory + "/config.json";
   await write(async (tx) => {
     for (const user of users) await tx.user.create({ data: user });
-    await tx.contact.create({ data: { ownerId: users[0].id, userId: users[1].id, createdAt: now, updatedAt: now } });
+    await tx.contact.create({ data: { ownerId: users[0].id, userId: users[1].id, alias: "Друг", createdAt: now, updatedAt: now } });
   });
   globalThis.fetch = (async (url, init) => {
     assert.equal(String(url), "https://cloud.example/api/internal/replication/exchange"); requests++;
@@ -65,6 +65,7 @@ try {
     assert.equal((await handler({ httpMethod: "POST", path: "/api/internal/replication/exchange", headers, body: "{}" })).statusCode, 401);
   await drain();
   assert.equal((await cloud.contacts(users[0])).length, 1);
+  assert.equal((await cloud.contacts(users[0]))[0].alias, "Друг");
   assert.equal((await cloud.snapshot(users[0])).messages.length, 0);
   const beforeIdle = requests;
   await synchronizeInstallations(); await synchronizeInstallations();

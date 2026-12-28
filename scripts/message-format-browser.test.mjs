@@ -176,7 +176,8 @@ try {
       await address.fill("https://example.org");
       await insert.tap();
       assert.equal(await input.locator("a").textContent(), "Документация");
-      assert.equal(await input.locator("a").getAttribute("title"), "https://example.org/");
+      assert.equal(await input.locator("a").getAttribute("data-tooltip"), "https://example.org/");
+      assert.equal(await input.locator("a").getAttribute("title"), null);
       await input.fill("");
       await api("messages/" + message.id, bob.token, { text: "Начало строки\n".repeat(45) + "Теперь **важно** 👋 сейчас!\n" + "Продолжение\n".repeat(45) }, "PATCH");
       await page.reload();

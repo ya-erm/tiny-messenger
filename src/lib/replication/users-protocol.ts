@@ -10,8 +10,9 @@ export function parseReplicatedUser(input:unknown):ReplicatedUser {
  return Object.fromEntries(["id","name","nickname","avatarUrl","avatarBackground","tokenHash","createdAt","updatedAt"].filter(k=>(v as any)[k]!==undefined).map(k=>[k,(v as any)[k]])) as unknown as ReplicatedUser;
 }
 export function nicknameClaimOrder(at:string,id:string){return at+"|"+id;}
-export interface ContactOperation { id:string; ownerId:string; userId:string; at:string; createdAt:string; deleted:boolean }
+export interface ContactOperation { id:string; ownerId:string; userId:string; alias?:string|null; at:string; createdAt:string; deleted:boolean }
 export function parseContactOperation(value:unknown):ContactOperation {
  const v=value as ContactOperation;
+ if(v?.alias!=null&&(typeof v.alias!=="string"||Array.from(v.alias).length>40))throw Error("Invalid contact alias");
  if(!v||![v.id,v.ownerId,v.userId].every(uuid)||v.ownerId===v.userId||!utc(v.at)||!utc(v.createdAt)||typeof v.deleted!=="boolean")throw Error("Invalid contact operation");return v;
 }

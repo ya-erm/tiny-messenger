@@ -17,6 +17,7 @@ export interface UserRecord {
 export interface ContactRecord {
   ownerId: string;
   userId: string;
+  alias?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -125,6 +126,7 @@ export interface PublicUser {
 
 export interface PublicContact {
   userId: string;
+  alias?: string | null;
   user: PublicUser;
   createdAt: string;
   updatedAt: string;

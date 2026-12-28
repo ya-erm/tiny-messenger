@@ -6,6 +6,38 @@ import (
 	"testing"
 )
 
+func TestContactAliasBelongsToOwner(t *testing.T) {
+	ctx := context.Background()
+	sv := &Service{Database: newMemoryDB(), ID: "yandex-1", Config: M{}}
+	alice, bob := uuid(), uuid()
+	sv.transaction(ctx, false, func(tx Tx) any {
+		tx.Put("users", alice, M{"id": alice, "name": "Alice"})
+		tx.Put("users", bob, M{"id": bob, "name": "Bob"})
+		return true
+	})
+	save := func(alias M) M {
+		return get(sv.contact(ctx, M{"id": alice}, merge(M{"userId": bob}, alias), false), "contact")
+	}
+	first := save(M{"alias": "  Мой   друг "})
+	if s(first, "alias") != "Мой друг" || s(get(first, "user"), "name") != "Bob" || s(save(M{}), "alias") != "Мой друг" {
+		t.Fatal("alias must be separate from the public name and survive a legacy save")
+	}
+	if s(save(M{"alias": ""}), "alias") != "" {
+		t.Fatal("alias was not cleared")
+	}
+	op := M{"ownerId": alice, "userId": bob, "alias": "Боб", "id": uuid(), "at": "2099-01-01T00:00:00.000Z", "createdAt": first["createdAt"], "deleted": false}
+	if !sv.relayContact(ctx, op) || sv.relayContact(ctx, op) {
+		t.Fatal("relay must apply the change exactly once")
+	}
+	sv.transaction(ctx, true, func(tx Tx) any {
+		items := list(tx.Get("user-state", alice), "contacts")
+		if len(items) != 1 || s(m(items[0]), "alias") != "Боб" || len(list(tx.Get("user-state", bob), "contacts")) != 0 {
+			t.Fatal("incorrect owner or alias after relay")
+		}
+		return true
+	})
+}
+
 func TestThirdInstallationCanRecoverFromTheCloudJournal(t *testing.T) {
 	ctx := context.Background()
 	vm2Key := strings.Repeat("b", 32)

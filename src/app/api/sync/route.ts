@@ -103,11 +103,12 @@ export const POST = route(async (request) => {
     const contacts = loaded.contacts
       .map((contact): PublicContact => ({
         userId: contact.userId,
+        alias: contact.alias,
         user: publicUser(toUserRecord(contact.user)),
         createdAt: contact.createdAt,
         updatedAt: contact.updatedAt,
       }))
-      .sort((a, b) => a.user.name.localeCompare(b.user.name, "ru"));
+      .sort((a, b) => (a.alias || a.user.name).localeCompare(b.alias || b.user.name, "ru"));
 
     return {
       user: publicUser(authenticated),

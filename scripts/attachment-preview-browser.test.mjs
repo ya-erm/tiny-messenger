@@ -244,8 +244,33 @@ try {
     const documentFile = { name: "correct.txt", mimeType: "text/plain", buffer: Buffer.from("updated") };
     const discarded = [uploads.find(item => item.name === "drop.webp").clientRequestId];
     await edit();
-    await replace("note.txt", documentFile);
+    const fileRow = page.locator(".attachment-draft").filter({ hasText: "note.txt" });
+    const previewIcon = fileRow.locator(".attachment-file-preview");
+    assert.ok(await previewIcon.locator("svg").isVisible());
+    assert.equal((await previewIcon.boundingBox()).width, (await previews.first().boundingBox()).width);
+    const tooltip = page.locator(".app-tooltip");
+    if (!mobile) {
+      const replaceButton = fileRow.locator(".attachment-replace");
+      assert.equal(await replaceButton.getAttribute("title"), null);
+      await replaceButton.hover();
+      assert.ok(await tooltip.isVisible());
+      assert.equal(await tooltip.textContent(), "Заменить");
+      if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: process.env.SCREENSHOT_DIR + "/replace-tip.png" });
+      await fileRow.locator("strong").hover();
+      assert.ok(await tooltip.isHidden(), "short file name needs no tooltip");
+    }
+    const longName = "k-0.5-H-Gear-20-h4-" + "prototype-".repeat(12) + "3.3mf";
+    await replace("note.txt", { ...documentFile, name: longName });
     await ready.waitFor();
+    if (!mobile) {
+      await ready.locator("strong").hover();
+      assert.ok(await tooltip.isVisible());
+      assert.equal(await tooltip.textContent(), longName);
+      const bounds = await tooltip.boundingBox();
+      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= viewport.width);
+      assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= viewport.height);
+      if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: process.env.SCREENSHOT_DIR + "/filename-tip.png" });
+    }
     discarded.push(uploads.at(-1).clientRequestId);
     const undo = page.getByRole("button", { name: "Отменить замену note.txt" });
     assert.ok(await undo.locator("svg[aria-hidden=true]").isVisible());

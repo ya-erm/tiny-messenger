@@ -175,7 +175,7 @@ export function useComposerFormat(text: string, setText: (text: string) => void,
   const panel = open && <div ref={menu} className="composer-popover composer-format"
     onKeyDown={event => { if (event.key === "Escape") closeLink(); }}>
     {linkEditor || <div role="group" aria-label="Формат текста" className="format-buttons">
-      {formats.map(([format, title, icon]) => <button type="button" key={format} aria-label={title} title={title} aria-pressed={active.has(format)}
+      {formats.map(([format, title, icon]) => <button type="button" key={format} aria-label={title} data-tooltip={title} aria-pressed={active.has(format)}
         onMouseDown={event => event.preventDefault()} onClick={() => apply(format)}>{icon}</button>)}
     </div>}
   </div>;

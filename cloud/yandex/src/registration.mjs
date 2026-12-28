@@ -41,10 +41,13 @@ export function createRegistrationService(database,service,publicUser){
     if(!target)throw new HttpError(404,'user_not_found','Пользователь не найден');if(target.id===actor.id)throw new HttpError(422,'self_contact','Себя добавлять не нужно');
     const state=await tx.get('user-state',actor.id)||{},contacts=state.contacts||[],old=contacts.find(item=>item.userId===target.id),at=new Date().toISOString();
     if(remove&&!old)throw new HttpError(404,'contact_not_found','Контакт не найден');
-    const contact={userId:target.id,user:publicUser(target),createdAt:old?.createdAt||at,updatedAt:at};
+    const alias=body.alias===undefined?old?.alias:clean(body.alias);
+    if((body.alias!=null&&typeof body.alias!=='string')||Array.from(alias||'').length>40)
+      throw new HttpError(422,'invalid_contact_alias','Имя контакта должно быть не длиннее 40 символов');
+    const contact={userId:target.id,user:publicUser(target),alias:alias||null,createdAt:old?.createdAt||at,updatedAt:at};
     await tx.put('user-state',actor.id,{...state,contacts:[...contacts.filter(item=>item.userId!==target.id),...(!remove?[contact]:[])]});
     if(!remove)await service.rows.clearConversation(tx,actor.id,target.id);
-    const operation={id:randomUUID(),ownerId:actor.id,userId:target.id,at,createdAt:contact.createdAt,deleted:remove};
+    const operation={id:randomUUID(),ownerId:actor.id,userId:target.id,alias:remove?null:contact.alias,at,createdAt:contact.createdAt,deleted:remove};
     await appendReplication(tx,'contact:'+operation.id,{type:'contact',contact:operation});
     await tx.addFeed(actor.id,await tx.nextSequence(),{type:'snapshot.required'});
     return remove?{deleted:true}:{contact};

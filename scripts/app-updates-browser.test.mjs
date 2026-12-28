@@ -46,18 +46,19 @@ try {
     for (const className of ["brand-mark", "brand-title"]) {
       const button = page.locator(".brand-reload." + className);
       await button.hover();
-      await page.waitForFunction(el => getComputedStyle(el, "::after").opacity === "1", await button.elementHandle());
+      await page.getByRole("tooltip").filter({ hasText: "Обновить Tiny Messenger" }).waitFor();
       assert.ok(await button.evaluate(el => {
-        const tip = getComputedStyle(el, "::after");
+        const tip = document.querySelector(".app-tooltip").getBoundingClientRect();
         const bounds = el.closest(".messenger").getBoundingClientRect();
         const rect = el.getBoundingClientRect();
-        const left = rect.left + parseFloat(tip.left) + new DOMMatrix(tip.transform).m41;
-        return parseFloat(tip.top) >= rect.height && left >= bounds.left && left + parseFloat(tip.width) < bounds.right;
+        return tip.top >= rect.bottom && tip.left >= bounds.left && tip.right < bounds.right;
       }));
       if (process.env.SCREENSHOT_DIR && className === "brand-mark") {
         await page.screenshot({ path: process.env.SCREENSHOT_DIR + (standalone ? "/pwa-tip.png" : "/desktop-tip.png"),
           clip: { x: 0, y: 0, width: 380, height: 145 } });
       }
+      await page.keyboard.press("Escape");
+      assert.ok(await page.locator(".app-tooltip").isHidden());
     }
     const logo = page.locator(".brand-mark.brand-reload");
     await context.setOffline(true);
@@ -78,7 +79,7 @@ try {
     });
     if (process.env.SCREENSHOT_DIR) {
       await logo.hover();
-      await page.waitForFunction(el => getComputedStyle(el, "::after").opacity === "1", await logo.elementHandle());
+      await page.getByRole("tooltip").waitFor();
       await page.screenshot({ path: process.env.SCREENSHOT_DIR + (standalone ? "/pwa-updated.png" : "/desktop-updated.png"),
         clip: { x: 0, y: 0, width: 380, height: 145 } });
     }

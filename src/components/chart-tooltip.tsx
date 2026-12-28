@@ -3,7 +3,7 @@
 import {useEffect,useState} from "react";
 import {createPortal} from "react-dom";
 
-/** SVG elements cannot render the CSS pseudo-elements used by HTML tooltips. */
+/** Chart hints follow the pointer within the plot. */
 export function ChartTooltip() {
  const [tip,setTip]=useState<{text:string;x:number;y:number}|null>(null);
  useEffect(()=>{

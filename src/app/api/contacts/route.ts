@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { LIMITS } from "@/lib/constants";
 import { recordContactVersion } from "@/lib/replication/contacts";
 import { ApiError, ok, readJson, route } from "@/lib/api";
 import { authenticate, publicUser } from "@/lib/auth";
@@ -18,11 +19,12 @@ export const GET = route(async (request) => {
   const contacts = rows
     .map((contact): PublicContact => ({
       userId: contact.userId,
+      alias: contact.alias,
       user: publicUser(toUserRecord(contact.user)),
       createdAt: contact.createdAt,
       updatedAt: contact.updatedAt,
     }))
-    .sort((a, b) => a.user.name.localeCompare(b.user.name, "ru"));
+    .sort((a, b) => (a.alias || a.user.name).localeCompare(b.alias || b.user.name, "ru"));
   return ok({ contacts });
 });
 
@@ -30,6 +32,11 @@ export const POST = route(async (request) => {
   assertRateLimit(request, true);
   const authenticated = await authenticate(request);
   const body = await readJson(request);
+  // Older clients omit alias when adding an existing contact. Preserve it.
+  const alias = body.alias === undefined ? undefined : cleanString(body.alias) || null;
+  if ((body.alias != null && typeof body.alias !== "string") || Array.from(alias || "").length > LIMITS.contactAlias) {
+    throw new ApiError(422, "invalid_contact_alias", "Имя контакта должно быть не длиннее 40 символов");
+  }
   const identifier = cleanString(body.identifier);
   const suppliedUserId = cleanString(body.userId);
   const userId = suppliedUserId || (isUuid(identifier) ? identifier : "");
@@ -51,13 +58,14 @@ export const POST = route(async (request) => {
     const now = new Date().toISOString();
     const item = await tx.contact.upsert({
       where: { ownerId_userId: { ownerId: authenticated.id, userId: target.id } },
-      create: { ownerId: authenticated.id, userId: target.id, createdAt: now, updatedAt: now },
-      update: { updatedAt: now },
+      create: { ownerId: authenticated.id, userId: target.id, alias, createdAt: now, updatedAt: now },
+      update: { updatedAt: now, alias },
     });
-    await recordContactVersion(tx,{id:randomUUID(),ownerId:authenticated.id,userId:target.id,createdAt:item.createdAt,at:now,deleted:false});
+    await recordContactVersion(tx,{id:randomUUID(),ownerId:authenticated.id,userId:target.id,alias:item.alias,createdAt:item.createdAt,at:now,deleted:false});
     await showConversationForUser(tx, authenticated.id, target.id);
     return {
       userId: item.userId,
+      alias: item.alias,
       user: publicUser(toUserRecord(target)),
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,

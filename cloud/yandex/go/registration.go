@@ -160,8 +160,19 @@ func (sv *Service) contact(ctx context.Context, actor, body M, remove bool) M {
 		if created == "" {
 			created = at
 		}
-		contact := M{"userId": target["id"], "user": publicUser(target), "createdAt": created, "updatedAt": at}
+		contact := M{"userId": target["id"], "user": publicUser(target), "alias": nil, "createdAt": created, "updatedAt": at}
 		if !remove {
+			alias := s(old, "alias")
+			if own(body, "alias") {
+				_, isString := body["alias"].(string)
+				alias = clean(body["alias"])
+				if (!isString && body["alias"] != nil) || len([]rune(alias)) > 40 {
+					fail(422, "invalid_contact_alias", "Имя контакта должно быть не длиннее 40 символов")
+				}
+			}
+			if alias != "" {
+				contact["alias"] = alias
+			}
 			contacts = append(contacts, contact)
 		}
 		state["contacts"] = contacts
@@ -170,6 +181,7 @@ func (sv *Service) contact(ctx context.Context, actor, body M, remove bool) M {
 			r.clearConversation(s(actor, "id"), s(target, "id"))
 		}
 		op := M{"id": uuid(), "ownerId": actor["id"], "userId": target["id"], "at": at, "createdAt": created, "deleted": remove}
+		op["alias"] = contact["alias"]
 		r.Put("contact-versions", s(actor, "id")+":"+s(target, "id"), op)
 		appendReplication(r, "contact:"+s(op, "id"), M{"type": "contact", "contact": op})
 		r.AddFeed(s(actor, "id"), r.NextSequence(), M{"type": "snapshot.required"})

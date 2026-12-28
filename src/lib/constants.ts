@@ -3,6 +3,7 @@ export const JSON_BODY_LIMIT = 16_384;
 export const LIMITS = {
   // Names may wrap on the 80x160 display; choice captions remain deliberately tiny.
   name: 20,
+  contactAlias: 40,
   nickname: 32,
   avatarUrl: 500,
   // Compatibility ceiling for clients reading /api/config. The composer has

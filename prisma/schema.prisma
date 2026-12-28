@@ -93,6 +93,7 @@ model User {
 model Contact {
   ownerId   String
   userId    String
+  alias     String?
   createdAt String
   updatedAt String
 
