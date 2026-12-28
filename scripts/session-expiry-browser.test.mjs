@@ -82,8 +82,11 @@ try {
   await page.goto(origin);
   await page.locator(".welcome-card").waitFor();
   const nameField = page.locator("#welcome-name");
-  const avatar = page.locator(".welcome-name-row .avatar");
+  const avatar = page.locator(".welcome-name-field .avatar");
   await page.getByRole("button", { name: "Зарегистрироваться", exact: true }).waitFor();
+  const label = page.locator('label[for="welcome-name"]');
+  assert.equal((await label.boundingBox()).x, (await nameField.boundingBox()).x);
+  assert.equal((await avatar.boundingBox()).width, 48);
   assert.equal(await page.locator(".yandex-login-section").count(), 0);
   const initialName = await nameField.getAttribute("placeholder");
   assert.match(await avatar.locator("img").getAttribute("src"), /\/avatars\/\d+-[\w-]+\.png$/);

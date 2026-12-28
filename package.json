@@ -1,6 +1,6 @@
 {
   "name": "esp32-messenger",
-  "version": "0.19.39",
+  "version": "0.19.40",
   "private": true,
   "packageManager": "pnpm@9.15.0",
   "scripts": {

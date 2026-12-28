@@ -2964,17 +2964,15 @@ function WelcomeScreen({ busy, signInAgain, notice, sharedLabel, onRegister, onL
         <form onSubmit={(event) => { event.preventDefault(); void onRegister(registrationName, nickname); }}>
           <h2>Как вас представить?</h2>
           <p className="form-hint">Если имя оставить пустым, мы придумаем его сами</p>
-          <div className="field-label">
+          <div className="field-label welcome-name-field">
             <div className="field-label-row">
               <label htmlFor="welcome-name">Имя</label>
               <button className="generate-name-button" type="button" onClick={generateName}>
                 <Glyph name="refresh" /> Другое имя
               </button>
             </div>
-            <div className="welcome-name-row">
-              <Avatar className="avatar" name={registrationName} avatarUrl={avatarUrl} />
-              <input id="welcome-name" autoFocus value={name} maxLength={LIMITS.name} onChange={(event) => setName(event.target.value)} placeholder={suggestion} />
-            </div>
+            <Avatar className="avatar" name={registrationName} avatarUrl={avatarUrl} />
+            <input id="welcome-name" autoFocus value={name} maxLength={LIMITS.name} onChange={(event) => setName(event.target.value)} placeholder={suggestion} />
           </div>
           <div className="character-count">{Array.from(name).length} / {LIMITS.name}</div>
           <label className="field-label">Ник <span className="optional-label">необязательно</span>
