@@ -907,7 +907,7 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .tasks-embedded .profile-strip{margin-top:12px}
 .tasks-embedded .profile-strip-actions .profile-strip-share{margin-left:0}
 /* Attachment bytes are served directly by private object storage. */
-.attachment-actions button, .attachment-draft button { border: 0; background: transparent; color: inherit; cursor: pointer; font: inherit; font-size: 13px; padding: 5px 7px; border-radius: 8px; }
+.attachment-actions button, .attachment-draft > button:not(.attachment-thumbnail) { border: 0; background: transparent; color: inherit; cursor: pointer; font: inherit; font-size: 13px; padding: 5px 7px; border-radius: 8px; }
 .attachment-drafts button:disabled, .attachment-card button:disabled { opacity: .45; cursor: default; }
 .attachment-draft { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
 .attachment-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -917,6 +917,9 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .attachment-symbol { font-size: 28px; line-height: 1.2; opacity: .75; }
 .attachment-thumbnail { border: 0; padding: 0; background: transparent; cursor: pointer; flex: 0 0 64px; }
 .attachment-thumbnail img { display: block; width: 64px; height: 64px; object-fit: cover; border-radius: 8px; }
+.attachment-draft .attachment-thumbnail { flex-basis: 56px; height: 56px; border-radius: 9px; background: var(--hover); color: var(--muted); cursor: zoom-in; }
+.attachment-draft .attachment-thumbnail img { width: 100%; height: 100%; border-radius: inherit; }
+.attachment-draft .attachment-thumbnail:focus-visible { outline: 2px solid var(--green-ink); outline-offset: -2px; }
 .attachment-image-card { flex-direction: column; gap: 6px; width: 360px; max-width: 100%; padding: 4px 0; }
 .attachment-image-header { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .attachment-image-title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
@@ -936,7 +939,19 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .attachment-viewer-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
 .attachment-viewer-bar strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 75vw; font-size: 14px; }
 .attachment-viewer-bar button { border: 0; background: #ffffff20; color: white; font-size: 25px; width: 36px; height: 36px; border-radius: 50%; cursor: pointer; flex-shrink: 0; }
-.attachment-viewer img, .attachment-viewer video { display: block; max-width: 90vw; max-height: 78dvh; object-fit: contain; }
+.attachment-viewer video { display: block; max-width: 90vw; max-height: 78dvh; object-fit: contain; }
+.image-viewer[open] { display: flex; flex-direction: column; width: 96vw; height: 94dvh; overflow: hidden; }
+.image-viewer-stage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
+.image-viewer-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.image-viewer-placeholder { filter: blur(5px); }
+.image-viewer-spinner { position: relative; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: #101412a6; }
+.image-viewer-spinner::before { content: ""; width: 26px; height: 26px; border: 3px solid #fff5; border-top-color: white; border-radius: 50%; animation: message-send-spin .8s linear infinite; }
+.attachment-viewer-error { padding: 12px; text-align: center; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .image-viewer-spinner::before { animation: none; } }
+@media (max-width: 700px) {
+  .image-viewer[open] { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; border-radius: 0; padding: max(8px, env(safe-area-inset-top)) 0 env(safe-area-inset-bottom); }
+  .image-viewer .attachment-viewer-bar { padding: 0 12px; }
+}
 
 /* A single compact row; menus share the same themed controls on every screen. */
 .composer-tools { position: relative; display: flex; gap: 2px; flex: 0 0 auto; }

@@ -35,13 +35,16 @@ async function cached(key: string): Promise<Blob | undefined> {
     if (!entry) return;
     if (entry.expiresAt < Date.now() || entry.epoch!==cacheState(entry.userId).epoch || cacheState(entry.userId).blocked) {entries.delete(key); blobs.delete(key); return;}
     const stored = await value(blobs.get(key));
-    if (!stored?.blob) {entries.delete(key); return;}
+    if (!stored?.blob && !stored?.bytes) {entries.delete(key); return;}
     if (Date.now() - entry.usedAt > 60000) entries.put({...entry, usedAt: Date.now()});
-    return stored.blob as Blob;
+    // Older entries contain the Blob directly.
+    return stored.blob ?? new Blob([stored.bytes], { type: stored.type });
   });
 }
 async function save(userId: string, key: string, blob: Blob, epoch: string) {
   if (cacheState(userId).blocked || cacheState(userId).epoch !== epoch || blob.size > MAX_FILE || !blob.size) return;
+  // Some WebKit sessions reject Blob writes and stall subsequent reads in the same store.
+  const bytes = await blob.arrayBuffer();
   await transaction(async (entries, blobs) => {
     const rows: Entry[] = await value(entries.getAll());
     let used = rows.filter(row => row.key !== key).reduce((sum, row) => sum + row.size, 0);
@@ -53,7 +56,7 @@ async function save(userId: string, key: string, blob: Blob, epoch: string) {
     // Logout may have happened while the database was opening.
     if (cacheState(userId).blocked || cacheState(userId).epoch !== epoch) return;
     entries.put({key, userId, size: blob.size, usedAt: Date.now(), expiresAt: Date.now() + LIFETIME, epoch} satisfies Entry);
-    blobs.put({key, blob});
+    blobs.put({key, bytes, type: blob.type});
   });
 }
 export async function clearImageCache(userId: string) {

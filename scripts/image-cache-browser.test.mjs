@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import{readFile}from'node:fs/promises';import{createRequire}from'node:module';
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright');
-const env=Object.fromEntries((await readFile(new URL('../deploy/release.env',import.meta.url),'utf8')).trim().split('\n').map(line=>line.split('='))),ts=require(env.MESSENGER_DEPENDENCIES_DIR+'/typescript');
+const ts = await import('typescript').then(module => module.default).catch(async () => {
+  const config = await readFile(new URL('../deploy/release.env',import.meta.url), 'utf8');
+  const env = Object.fromEntries(config.trim().split('\n').map(line => line.split('=')));
+  return require(env.MESSENGER_DEPENDENCIES_DIR + '/typescript');
+});
 const compile=source=>ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
 const cache=compile(await readFile(new URL('../src/lib/image-cache.ts',import.meta.url),'utf8'));
 const thumbnail=compile(await readFile(new URL('../src/lib/image-thumbnail.ts',import.meta.url),'utf8')).replace('"./webp-worker-client"','"/codec.mjs"');
