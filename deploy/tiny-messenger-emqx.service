@@ -1,0 +1,22 @@
+[Unit]
+Description=Tiny Messenger encrypted MQTT receiver
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+LoadCredential=emqx:/etc/tiny-messenger/emqx.json
+ExecStart=/usr/bin/python3 -I /opt/tiny-messenger/emqx.pyz
+Restart=always
+RestartSec=15
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=96M
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

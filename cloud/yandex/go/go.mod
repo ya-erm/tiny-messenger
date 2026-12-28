@@ -3,6 +3,7 @@ module tinymessenger
 go 1.23.9
 
 require (
+	github.com/eclipse/paho.mqtt.golang v1.5.0
 	github.com/ydb-platform/ydb-go-sdk/v3 v3.126.5
 	github.com/ydb-platform/ydb-go-yc-metadata v0.6.2
 )
@@ -10,6 +11,7 @@ require (
 require (
 	github.com/golang-jwt/jwt/v4 v4.5.2 // indirect
 	github.com/google/uuid v1.6.0 // indirect
+	github.com/gorilla/websocket v1.5.3 // indirect
 	github.com/jonboulle/clockwork v0.5.0 // indirect
 	github.com/ydb-platform/ydb-go-genproto v0.0.0-20251125145508-6d7ef87db5cb // indirect
 	golang.org/x/net v0.38.0 // indirect

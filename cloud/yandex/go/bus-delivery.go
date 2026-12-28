@@ -22,6 +22,11 @@ func publishTargetFrames(ctx context.Context, config, target M, frames []M) {
 			panic(err)
 		}
 	}
+	if s(target, "address") != "" && get(target, "mqtt") != nil && len(frames) == 1 {
+		if deliverMQTT(ctx, target, frames[0], 100*time.Millisecond) {
+			return
+		}
+	}
 	publishFrames(ctx, config, s(target, "address"), frames)
 }
 

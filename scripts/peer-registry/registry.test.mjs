@@ -68,4 +68,19 @@ test('the cloud queue receiver gets the source ARN from a private reference', ()
   assert.throws(() => renderNode(withQueue, config, 'cloud'), /Missing secret reference/);
   config['cloud-inbox-arn'] = 'yrn:yc:ymq:test-1:account123:cloud-inbox';
   assert.equal(JSON.parse(renderNode(withQueue, config, 'cloud').TM_BUS_CONFIG).inboxArn, config['cloud-inbox-arn']);
+  withQueue.links.at(-1).mqttRef = 'emqx';
+  assert.throws(() => validateRegistry(withQueue), /Invalid MQTT/);
+  cloud.id = 'yandex-1';
+  for (const link of withQueue.links) {
+    if (link.to === 'cloud') link.to = cloud.id;
+    if (link.from === 'cloud') link.from = cloud.id;
+  }
+  config.emqx = {host:'test.emqxsl.com',port:8883,username:'mqtt',password:'x'.repeat(32),key:'a'.repeat(64),localToken:'b'.repeat(64)};
+  const target = JSON.parse(renderNode(withQueue, config, cloud.id).TM_BUS_CONFIG).targets.find(t => t.installationId === primary.id);
+  assert.equal(target.address, config['vps-inbox']);
+  assert.equal(target.mqtt.key, config.emqx.key);
+  assert.equal(target.mqtt.localToken, undefined);
+  const receiver = renderNode(withQueue, config, primary.id);
+  assert.equal(receiver.fastPeers.find(p => p.installationId === cloud.id).incomingSecret, config.emqx.localToken);
+  assert.equal(JSON.stringify(receiver).includes(config.emqx.password), false);
 });

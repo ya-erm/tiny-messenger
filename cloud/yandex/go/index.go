@@ -207,6 +207,16 @@ func handleHTTP(ctx context.Context, event, config M, id string, provider func()
 		if path == "/api/internal/replication/events" {
 			body := parseBody(event, 256*1024)
 			authorizePeer(headers, replicationPeerKey(config, s(body, "from")))
+			if s(body, "kind") == "mqtt-probe" {
+				for _, item := range list(get(config, "bus"), "targets") {
+					target := m(item)
+					if s(target, "installationId") == s(body, "from") && get(target, "mqtt") != nil {
+						respond(200, M{"ack": deliverMQTT(ctx, target, M{"kind": "probe"}, 2*time.Second)})
+						return
+					}
+				}
+				invalid("MQTT unavailable")
+			}
 			respond(200, provider().consumeFrames(ctx, A{body}))
 			return
 		}
