@@ -1,12 +1,20 @@
 "use client";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { API_CHANNELS, CHANNEL_CHECK_INTERVAL, CHANNEL_OPTIONS, ROUTE_EVENT, transportStatus, checkChannels, probeChannel, CHANNEL_EVENT, CHANNEL_KEY, chooseChannel, type ChannelId } from "@/lib/client-transport";
+import { API_CHANNELS, CHANNEL_CHECK_INTERVAL, CHANNEL_OPTIONS, ROUTE_EVENT, transportStatus, checkChannels, probeChannel, CHANNEL_EVENT, CHANNEL_KEY, chooseChannel, type ChannelId, type Measurement } from "@/lib/client-transport";
 import { queuedMutations, retryQueuedMutations, STORAGE_EVENT } from "@/lib/client-storage";
 
-export function ApiChannelSelector({ userId, autoCheck = false, hidden = false, collapsible = false }: { userId?: string; autoCheck?: boolean; hidden?: boolean; collapsible?: boolean }) {
+function measurementLabel(item: Measurement) {
+  if (item.ok) return `${item.latencyMs} мс`;
+  if (item.invalidToken) return "Токен отклонён (401)";
+  if (item.error === "invalid-response") return "Некорректный ответ";
+  if (item.status) return `HTTP ${item.status}`;
+  return item.error === "timeout" ? "Время ожидания истекло" : "Ошибка сети";
+}
+
+export function ApiChannelSelector({ userId, credential, autoCheck = false, hidden = false, collapsible = false }: { userId?: string; credential?: string; autoCheck?: boolean; hidden?: boolean; collapsible?: boolean }) {
   const selectId = useId();
   const [status, setStatus] = useState<ReturnType<typeof transportStatus>>();
-  const refreshTransport = useCallback(() => setStatus(transportStatus()), []);
+  const refreshTransport = useCallback(() => setStatus(transportStatus(credential)), [credential]);
   const channel = status?.mode ?? "default";
   const activeChannel = API_CHANNELS.find(item => item.id === status?.channel);
   const activeChannelId = activeChannel?.id;
@@ -39,14 +47,14 @@ export function ApiChannelSelector({ userId, autoCheck = false, hidden = false, 
     try {
       await checkChannels(item => {
         if (!mounted.current) return;
-        setMeasurements(previous => ({...previous, [item.channel]: item.ok ? `${item.latencyMs} мс` : "Нет ответа"}));
-        if (item.channel === transportStatus().channel) refreshTransport();
-      }, {updateRoute,reason:updateRoute?"manual":"settings"});
+        setMeasurements(previous => ({...previous, [item.channel]: measurementLabel(item)}));
+        if (item.channel === transportStatus(credential).channel) refreshTransport();
+      }, {credential,updateRoute,reason:updateRoute?"manual":"settings"});
     } finally {
       measuring.current = false;
       if (mounted.current) setChecking(false);
     }
-  }, [refreshTransport]);
+  }, [credential, refreshTransport]);
   useEffect(() => {
     if (autoCheck) void measure(false);
   }, [autoCheck, measure]);
@@ -54,11 +62,11 @@ export function ApiChannelSelector({ userId, autoCheck = false, hidden = false, 
   useEffect(() => {
     if (!collapsible || hidden || !activeChannelId) return;
     let cancelled = false;
-    void probeChannel(activeChannelId, undefined, CHANNEL_CHECK_INTERVAL).then(() => {
+    void probeChannel(activeChannelId, credential, CHANNEL_CHECK_INTERVAL).then(() => {
       if (!cancelled) refreshTransport();
     });
     return () => { cancelled = true; };
-  }, [activeChannelId, collapsible, hidden, refreshTransport]);
+  }, [activeChannelId, collapsible, credential, hidden, refreshTransport]);
 
   const controls = <section hidden={hidden} className="settings-section api-channel-settings" aria-label="Канал связи">
     {collapsible ? null : <label className="field-label" htmlFor={selectId}>Канал связи</label>}
@@ -78,8 +86,7 @@ export function ApiChannelSelector({ userId, autoCheck = false, hidden = false, 
   </section>;
   if (!collapsible) return controls;
 
-  const latency = status?.latencyMs !== undefined ? `${status.latencyMs} мс`
-    : status?.measuredAt && !checking ? "Нет ответа" : "Проверяем…";
+  const latency = status?.measurement && !checking ? measurementLabel(status.measurement) : "Проверяем…";
   return (
     <details className="welcome-channel" onToggle={event => { if (event.currentTarget.open) void measure(false); }}>
       <summary>

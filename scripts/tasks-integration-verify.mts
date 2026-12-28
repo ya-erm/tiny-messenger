@@ -59,8 +59,15 @@ try {
     await assert.rejects(() => exchangeSession(bad), rejected);
     const assertion = signProof(key, "login", { sub, origin, tmUserId: id, linkId: linked.linkId }, 30);
     const session = await exchangeSession(assertion);
+    assert.equal(session.user.id, id);
+    assert.equal(session.user.createdAt, now);
+    assert.ok(!("tokenHash" in session.user));
     assert.equal((await authenticateToken(session.token)).id, id);
     assert.ok(session.token.length > 256);
+    const expired = "tms_" + signProof(key, "session", {
+      sub, tmUserId: id, version: createHash("sha256").update(tokenHash).digest("hex"),
+    }, 30 * 86400, Date.now() - 31 * 86400_000);
+    await assert.rejects(() => authenticateToken(expired), { status: 401, code: "invalid_token" });
 
     const httpServer = http.createServer(async (req, res) => {
       try {

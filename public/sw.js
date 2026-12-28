@@ -42,6 +42,8 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) return;
+  // Never fall back to a standalone account inside the Tasks frame.
+  if (url.pathname === "/tasks-embed" || url.pathname === "/tasks-connect") return;
 
   if (request.mode === "navigate") {
     // Fetch the unique update URL, but refresh the offline copy of the real

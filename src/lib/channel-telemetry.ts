@@ -12,7 +12,7 @@ export function startChannelTelemetry(userId:string,token:string){
   try{for(let i=0;i<8&&!stopped;i++){const item=queue()[0];if(!item)break;const response=await fetchChannel("/api/client/telemetry",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify(item),signal:AbortSignal.timeout(15000)});if(!response.ok)break;const result=await response.json();if(!result.ok||result.data?.id!==item.id)break;localStorage.removeItem(key+":"+item.id);}}catch{}finally{sending=false;}
  }
  function report(why:string){
-  if(stopped||document.visibilityState!=="visible")return;const route=transportStatus(),latest=channelChecks(token),checks=latest&&latest.at!==lastChecksAt?latest:undefined,signature=JSON.stringify([route.mode,route.channel,route.revision,latest?.at]);
+  if(stopped||document.visibilityState!=="visible")return;const route=transportStatus(token),latest=channelChecks(token),checks=latest&&latest.at!==lastChecksAt?latest:undefined,signature=JSON.stringify([route.mode,route.channel,route.revision,latest?.at]);
   if(why!=="heartbeat"&&lastSignature===signature&&Date.now()-lastReport<CHANNEL_CHECK_INTERVAL)return;
   const counterKey=DEVICE+":sequence",previousSequence=Number(localStorage.getItem(counterKey)||"0"),sequence=Number.isSafeInteger(previousSequence)&&previousSequence>=0?previousSequence+1:1;localStorage.setItem(counterKey,String(sequence));
   const fresh=route.measuredAt&&Date.now()-Date.parse(route.measuredAt)<CHANNEL_CHECK_INTERVAL;
@@ -25,10 +25,10 @@ export function startChannelTelemetry(userId:string,token:string){
   const now=Date.now();let lease:any;try{lease=JSON.parse(localStorage.getItem(leaseKey)||"null");}catch{}
   if(lease?.until>now&&lease.owner!==sessionId)return;
   localStorage.setItem(leaseKey,JSON.stringify({owner:sessionId,until:now+20000}));probing=true;
-  try{await checkChannels(undefined,{reason:why,reuseFreshMs:force?0:30000,updateRoute:true});}
+  try{await checkChannels(undefined,{credential:token,reason:why,reuseFreshMs:force?0:30000,updateRoute:true});}
   catch{}finally{probing=false;if(!stopped)localStorage.setItem(probeKey,String(Date.now()));try{if(JSON.parse(localStorage.getItem(leaseKey)||"null")?.owner===sessionId)localStorage.removeItem(leaseKey);}catch{}}
  }
- const routeChanged=()=>{const why=transportStatus().reason;report(why);if(why==="unavailable")void probe("failover",true);},measured=()=>{if(channelChecks(token)){localStorage.setItem(probeKey,String(Date.now()));report("heartbeat");}},visible=()=>{if(document.visibilityState==="visible"){if(channelChecks(token)?.at!==lastChecksAt||Date.now()-lastReport>=CHANNEL_CHECK_INTERVAL)report("resume");else void flush();void probe("resume");}},online=()=>{void flush();void probe("resume",true);};
+ const routeChanged=()=>{const why=transportStatus(token).reason;report(why);if(why==="unavailable")void probe("failover",true);},measured=()=>{if(channelChecks(token)){localStorage.setItem(probeKey,String(Date.now()));report("heartbeat");}},visible=()=>{if(document.visibilityState==="visible"){if(channelChecks(token)?.at!==lastChecksAt||Date.now()-lastReport>=CHANNEL_CHECK_INTERVAL)report("resume");else void flush();void probe("resume");}},online=()=>{void flush();void probe("resume",true);};
  window.addEventListener(ROUTE_EVENT,routeChanged);window.addEventListener(CHANNEL_CHECK_EVENT,measured);window.addEventListener("online",online);document.addEventListener("visibilitychange",visible);
  report("startup");void probe("startup");const timer=window.setInterval(()=>{if(document.visibilityState!=="visible")return;void probe("periodic");if(!probing&&Date.now()-lastReport>=CHANNEL_CHECK_INTERVAL)report("heartbeat");else void flush();},60000);
  return()=>{stopped=true;clearInterval(timer);window.removeEventListener(ROUTE_EVENT,routeChanged);window.removeEventListener(CHANNEL_CHECK_EVENT,measured);window.removeEventListener("online",online);document.removeEventListener("visibilitychange",visible);};

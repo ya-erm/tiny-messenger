@@ -35,7 +35,7 @@ export const CHANNEL_OPTIONS = [{id:"auto",name:"Авто"},...API_CHANNELS] as 
 export const YANDEX_GATEWAY_ORIGIN = process.env.NEXT_PUBLIC_CLOUD_API_ORIGIN || baseChannels[2].origin;
 const TOKEN_KEY="tiny-messenger:v1:token",CACHE_KEY="tiny-messenger:v1:route";
 const targets=API_CHANNELS.filter(c=>c.id!=="default");
-export type Measurement={channel:PhysicalChannel;ok:boolean;latencyMs:number;installationId?:string;status?:number;error:"network"|"timeout"|"http"|"invalid-response"|null;route:"primary"|"gateway";at:string};
+export type Measurement={channel:PhysicalChannel;ok:boolean;latencyMs:number;installationId?:string;status?:number;invalidToken?:boolean;error:"network"|"timeout"|"http"|"invalid-response"|null;route:"primary"|"gateway";at:string};
 const probeRequests=new Map<string,Promise<Measurement>>(),measurementCredentials=new Map<PhysicalChannel,string>();
 let lastChecks:ChannelChecks|undefined,lastChecksCredential="";
 const allChecks=new Map<string,{promise:Promise<Measurement[]>;listeners:Set<(item:Measurement)=>void>;partial:Measurement[]}>();
@@ -59,7 +59,7 @@ export function selectedChannel():PhysicalChannel{
  if(!active){try{const cached=JSON.parse(localStorage.getItem(CACHE_KEY)||"null");if(cached?.mode===mode&&Date.now()-cached.at<86400000&&API_CHANNELS.some(c=>c.id===cached.channel)){active=cached.channel;activeMode=mode;}}catch{}}
  return activeMode===mode&&active?active:mode==="default"?"default":preferred();
 }
-export function transportStatus(){const channel=selectedChannel(),m=measurements.get(channel);return {mode:selectedMode(),channel,alias:API_CHANNELS.find(c=>c.id===channel)!.alias,installationId:m?.installationId,latencyMs:m?.ok?m.latencyMs:undefined,measuredAt:m?.at,reason,revision};}
+export function transportStatus(credential=currentCredential()){const channel=selectedChannel(),m=measurementCredentials.get(channel)===credential?measurements.get(channel):undefined;return {mode:selectedMode(),channel,alias:API_CHANNELS.find(c=>c.id===channel)!.alias,installationId:m?.installationId,latencyMs:m?.ok?m.latencyMs:undefined,measuredAt:m?.at,measurement:m,reason,revision};}
 function select(channel:PhysicalChannel,why:string){
  const before=selectedChannel(),mode=selectedMode(),installation=measurements.get(channel)?.installationId;const changed=before!==channel||!!activeInstallation&&!!installation&&activeInstallation!==installation;active=channel;activeMode=mode;activeInstallation=installation;reason=why;
  if(changed){lastChanged=Date.now();revision++;}
@@ -98,42 +98,60 @@ async function measureChannel(channel:PhysicalChannel,token:string):Promise<Meas
  try{
   const check=async(credential:string)=>raw(credential?"/api/me":"/api/transport",{cache:"no-store",headers:credential?{Authorization:"Bearer "+credential}:{}},channel,6000,value=>{route=value;});
   let response=await check(token);
-  if(response.status===401&&token){try{const pending=JSON.parse(localStorage.getItem("tiny-messenger:v1:pending-token-change")||"null");if(pending?.replacementToken)response=await check(pending.replacementToken);}catch{}}
+  if(response.status===401&&token&&!token.startsWith("tms_")&&token===currentCredential()){
+   let replacement;
+   try{replacement=JSON.parse(localStorage.getItem("tiny-messenger:v1:pending-token-change")||"null")?.replacementToken;}catch{}
+   if(replacement)response=await check(replacement);
+  }
   status=response.status;let body:any;try{body=await response.json();}catch{return save({channel,ok:false,latencyMs:Math.round(performance.now()-start),status,error:"invalid-response",route,at:new Date().toISOString()});}
   const ok=response.ok&&body?.ok===true;
-  return save({channel,ok,latencyMs:Math.round(performance.now()-start),installationId:response.headers.get("X-TM-Installation-Id")||body?.data?.installationId,status,error:ok?null:response.ok?"invalid-response":"http",route,at:new Date().toISOString()});
+  const invalidToken=status===401&&body?.error?.code==="invalid_token";
+  return save({channel,ok,latencyMs:Math.round(performance.now()-start),installationId:response.headers.get("X-TM-Installation-Id")||body?.data?.installationId,status,invalidToken,error:ok?null:response.ok?"invalid-response":"http",route,at:new Date().toISOString()});
  }catch(error){const duration=Math.round(performance.now()-start),name=(error as Error)?.name;return save({channel,ok:false,latencyMs:duration,status,error:name==="TimeoutError"||name==="AbortError"||duration>=5900?"timeout":"network",route,at:new Date().toISOString()});}
 }
 
+class RouteUnavailable extends TypeError {
+ constructor(readonly allRejected: boolean) {
+  super("Нет доступного канала для этой учётной записи");
+ }
+}
+
 async function ensureRoute(force=false,excluded?:PhysicalChannel,credential=currentCredential()){
- if(selecting){await selecting;if(checkedCredential===credential&&!force)return;}
+ // A concurrent check may be for a different token (including anonymous login).
+ while(selecting)await selecting.catch(()=>{});
  const mode=selectedMode();if(mode!=="auto"&&mode!=="default")return;
  if(!force&&Date.now()-checkedAt<CHANNEL_CHECK_INTERVAL&&activeMode===mode&&checkedCredential===credential)return;
  const run=(async()=>{
+  const results:Measurement[]=[];
   if(mode==="default"&&excluded!=="default"){
    const main=await probeChannel("default",credential,force?0:30000);if(selectedMode()!==mode)return;
    if(main.ok){checkedAt=Date.now();checkedCredential=credential;select("default",active&&active!=="default"?"primary-restored":"primary");return;}
+   results.push(main);
   }
-  const results:Measurement[]=[];let found!:()=>void;const firstGood=new Promise<void>(resolve=>{found=resolve;});
+  let found!:()=>void;const firstGood=new Promise<void>(resolve=>{found=resolve;});
   const candidates=mode==="auto"&&!targets.length?API_CHANNELS:targets;
   const probes=candidates.filter(t=>t.id!==excluded).map(t=>probeChannel(t.id,credential,force?0:30000).then(result=>{results.push(result);if(result.ok)found();}));
   await Promise.race([Promise.all(probes),firstGood.then(()=>new Promise(resolve=>setTimeout(resolve,250)))]);
   if(selectedMode()!==mode)return;
   const good=results.filter(m=>m.ok).sort((a,b)=>a.latencyMs!-b.latencyMs!);
-  if(!good.length){checkedAt=0;throw new TypeError("Нет доступного канала для этой учётной записи");}
+  if(!good.length){
+   checkedAt=0;
+   // A timeout or invalid_token_in_channel is insufficient to invalidate a session.
+   throw new RouteUnavailable(!!credential && (!!excluded || results.length>0) && results.every(m=>m.invalidToken));
+  }
   const best=good[0],current=good.find(m=>m.channel===selectedChannel());checkedAt=Date.now();checkedCredential=credential;
   const substantial=!current||best.latencyMs!<current.latencyMs!*.75&&current.latencyMs!-best.latencyMs!>80&&Date.now()-lastChanged>60000;
   if(force||!active||activeMode!==mode||substantial)select(best.channel,force?"unavailable":mode==="default"?"primary-fallback":"latency");
  })();selecting=run;try{await run;}finally{selecting=undefined;}
 }
-export async function checkChannels(onResult?:(result:Measurement)=>void,options:{updateRoute?:boolean;reason?:CheckReason;reuseFreshMs?:number}={}){
- const credential=currentCredential(),existing=allChecks.get(credential);
+export async function checkChannels(onResult?:(result:Measurement)=>void,options:{updateRoute?:boolean;reason?:CheckReason;reuseFreshMs?:number;credential?:string}={}){
+ const credential=options.credential??currentCredential(),existing=allChecks.get(credential);
  if(existing){if(onResult){existing.listeners.add(onResult);for(const item of existing.partial)onResult(item);}try{return await existing.promise;}finally{if(onResult)existing.listeners.delete(onResult);}}
  const listeners=new Set<(item:Measurement)=>void>();if(onResult)listeners.add(onResult);const partial:Measurement[]=[];
  const run=(async()=>{
   const result=await Promise.all(API_CHANNELS.map(c=>probeChannel(c.id,credential,options.reuseFreshMs||0).then(item=>{partial.push(item);for(const listener of listeners)listener(item);return item;})));
-  if(options.updateRoute!==false){checkedAt=0;await ensureRoute().catch(()=>{});}
-  if(currentCredential()===credential){lastChecks={at:new Date().toISOString(),reason:options.reason||"manual",results:result.map(item=>({channel:item.channel,ok:item.ok,latencyMs:item.latencyMs,status:item.status??null,error:item.error,route:item.route,at:item.at}))};lastChecksCredential=credential;
+  if(options.updateRoute!==false){checkedAt=0;await ensureRoute(false,undefined,credential).catch(()=>{});}
+  if(options.credential!==undefined||currentCredential()===credential){lastChecks={at:new Date().toISOString(),reason:options.reason||"manual",results:result.map(item=>({channel:item.channel,ok:item.ok,latencyMs:item.latencyMs,status:item.status??null,error:item.error,route:item.route,at:item.at}))};lastChecksCredential=credential;
    if(typeof window!=="undefined")window.dispatchEvent(new Event(CHANNEL_CHECK_EVENT));}
   return result;
  })();const entry={promise:run,listeners,partial};allChecks.set(credential,entry);try{return await run;}finally{if(allChecks.get(credential)===entry)allChecks.delete(credential);}
@@ -159,15 +177,38 @@ export async function fetchChannel(path:string,init:RequestInit={},explicit?:Cha
  let credential=new Headers(init.headers).get("Authorization")?.replace(/^Bearer\s+/i,"")||currentCredential();
  if(path.startsWith("/api/auth/yandex/")&&!new Headers(init.headers).has("Authorization"))credential="";
  if(path==="/api/auth/session")try{credential=JSON.parse(String(init.body)).token||credential;}catch{}
- if(automatic)await ensureRoute(false,undefined,credential);
+ if(automatic){
+  try{await ensureRoute(false,undefined,credential);}
+  catch(error){
+   if(error instanceof RouteUnavailable && error.allRejected){
+    return Response.json({ok:false,error:{code:"invalid_token",message:"Токен недействителен. Войдите снова."}},{status:401});
+   }
+   throw error;
+  }
+ }
  const channel=pinned?voiceChannel():explicit&&explicit!=="auto"?explicit:selectedChannel();
  const safe=retrySafe(path,init);
  let response:Response|undefined,failure:unknown;
- try{response=await raw(path,init,channel,safe?8000:25000);if(response.status===401)measurements.set(channel,{channel,ok:false,status:401,latencyMs:0,error:"http",route:"primary",at:new Date().toISOString()});if(response.status!==401&&response.status<500||response.status===401&&!automatic)return response;}catch(error){if(init.signal?.aborted)throw error;failure=error;}
+ try{
+  response=await raw(path,init,channel,safe?8000:25000);
+  if(response.status===401){
+   // The request is not a probe. Recheck /api/me before reusing this route.
+   if(measurementCredentials.get(channel)===credential)measurements.delete(channel);
+   if(!automatic)return response;
+  }else if(response.status<500)return response;
+ }catch(error){if(init.signal?.aborted)throw error;failure=error;}
  if(!automatic){if(response)return response;throw failure;}
- checkedAt=0;try{await ensureRoute(true,channel,credential);}catch(error){if(response?.status===401&&targets.every(t=>measurements.get(t.id)?.status===401))return response;throw error;}
+ checkedAt=0;try{await ensureRoute(true,channel,credential);}catch(error){if(response?.status===401&&error instanceof RouteUnavailable&&error.allRejected)return response;throw error;}
  await response?.body?.cancel();
- if(safe&&selectedChannel()!==channel)return raw(path,init,selectedChannel(),8000);
+ if(safe&&selectedChannel()!==channel){
+  const fallback=selectedChannel(),retry=await raw(path,init,fallback,8000);
+  if(retry.status===401){
+   checkedAt=0;
+   if(measurementCredentials.get(fallback)===credential)measurements.delete(fallback);
+   throw new RouteUnavailable(false);
+  }
+  return retry;
+ }
  throw new TypeError("Канал изменён. Ответ на запрос не получен; проверьте результат перед повтором.");
 }
 export function realtimeSocketUrl(){

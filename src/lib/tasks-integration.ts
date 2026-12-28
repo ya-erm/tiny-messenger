@@ -3,6 +3,8 @@ import {createHash,randomUUID} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {ApiError} from "@/lib/api";
 import {read,write} from "@/lib/db";
+import {publicUser} from "@/lib/domain";
+import {toUserRecord} from "@/lib/store";
 import type {UserRecord} from "@/lib/types";
 import {signProof,verifyProof,identity} from "./messenger-protocol.mjs";
 function integrationSecret() {
@@ -46,10 +48,10 @@ export async function approveConnection(state:unknown,user:UserRecord){
 }
 export async function exchangeSession(assertion:unknown){
  const p=checked("login",assertion,30),sub=identity(p.sub),uid=identity(p.tmUserId),linkId=identity(p.linkId);
- const user=await read(db=>db.user.findUnique({where:{id:uid}}));if(!user)throw new ApiError(409,"link_missing","Учётная запись недоступна");
+ const user=await read(db=>db.user.findUnique({where:{id:uid}}));if(!user||user.deactivatedAt)throw new ApiError(409,"link_missing","Учётная запись недоступна");
  await consume(String(p.nonce),Number(p.exp),async tx=>{const links=await tx.$queryRaw<Link[]>`SELECT * FROM TasksAccountLink WHERE tasksUserId=${sub} AND userId=${uid} AND linkId=${linkId}`;if(links.length!==1)throw new ApiError(409,"link_missing","Подключите учётную запись заново в настройках задач");});
  // A separate expiring credential; existing device tokens remain valid.
- return{token:"tms_"+signProof(secret,"session",{sub,tmUserId:uid,version:createHash("sha256").update(user.tokenHash).digest("hex")},30*24*60*60),user:{id:user.id,name:user.name,nickname:user.nickname}};
+ return{token:"tms_"+signProof(secret,"session",{sub,tmUserId:uid,version:createHash("sha256").update(user.tokenHash).digest("hex")},30*24*60*60),user:publicUser(toUserRecord(user))};
 }
 export async function unlinkAccount(assertion:unknown){
  const p=checked("unlink",assertion,30),sub=identity(p.sub),uid=identity(p.tmUserId),linkId=identity(p.linkId);

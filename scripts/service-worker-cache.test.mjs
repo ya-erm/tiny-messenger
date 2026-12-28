@@ -52,6 +52,13 @@ test("a new navigation fetches and caches the fresh shell without browser HTTP c
   assert.equal(await (await (await app.open("tiny-messenger-shell-v10")).match("/")).text(), "fresh");
 });
 
+test("Tasks navigation cannot fall back to the standalone account", async () => {
+  const app = harness(async () => { throw Error("offline"); });
+  await (await app.open("tiny-messenger-shell-v10")).put("/", new Response("standalone"));
+  assert.equal(await app.navigate("/tasks-embed"), undefined);
+  assert.equal(await app.navigate("/tasks-connect"), undefined);
+});
+
 test("offline launch prefers the current shell over the previous version", async () => {
   const app = harness(async () => { throw Error("offline"); });
   await (await app.open("tiny-messenger-shell-v9")).put("/", new Response("old"));

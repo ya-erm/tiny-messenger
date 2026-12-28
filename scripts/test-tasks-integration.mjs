@@ -29,6 +29,7 @@ function run(args) {
 }
 
 try {
+  writeFileSync(path.join(directory, "messenger.db"), "", { flag: "wx", mode: 0o600 });
   run(["node_modules/prisma/build/index.js", "migrate", "deploy"]);
   const register = `import { register } from 'node:module'; register(${JSON.stringify(new URL("./tasks-test-loader.mjs", import.meta.url).href)});`;
   run(["--conditions=react-server", "--import", `data:text/javascript,${encodeURIComponent(register)}`, "scripts/tasks-integration-verify.mts"]);

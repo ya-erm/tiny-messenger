@@ -260,6 +260,16 @@ class ApiClientError extends Error {
   }
 }
 
+function isInvalidToken(error: unknown) {
+  return error instanceof ApiClientError && error.status === 401 && error.code === "invalid_token";
+}
+
+function signInAgainMessage(credential: string) {
+  if (credential.startsWith("tms_")) return "Временная сессия завершена. Войдите через привязанный Яндекс ID или по секретному токену.";
+  if (credential.startsWith("tmw_")) return "Сессия Яндекс ID завершена. Войдите через Яндекс снова.";
+  return "Сохранённый токен больше не подходит. Введите актуальный.";
+}
+
 function isMessageRateLimitError(error: unknown): error is ApiClientError {
   return error instanceof Error
     && "code" in error
@@ -747,7 +757,16 @@ function RateLimitDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread, onIncomingMessage, embedded = false, viewVisible = true }: { sharedIdentifier?: string; sharedLabel?: string; onUnread?: (count: number) => void; onIncomingMessage?: () => void; embedded?: boolean; viewVisible?: boolean }) {
+export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread, onIncomingMessage, embeddedSession, onSessionEnd, viewVisible = true }: {
+  sharedIdentifier?: string;
+  sharedLabel?: string;
+  onUnread?: (count: number) => void;
+  onIncomingMessage?: () => void;
+  embeddedSession?: { token: string; user: PublicUser };
+  onSessionEnd?: () => void;
+  viewVisible?: boolean;
+}) {
+  const embedded = !!embeddedSession;
   const [channel, setChannel] = useState<ChannelId>("default");
   const [installationId, setInstallationId] = useState("vps-1");
   useEffect(() => {
@@ -756,9 +775,10 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     update(); window.addEventListener(CHANNEL_EVENT, update); window.addEventListener("storage", storage);
     return () => { window.removeEventListener(CHANNEL_EVENT, update); window.removeEventListener("storage", storage); };
   }, []);
-  const [token, setToken] = useState("");
-  const [user, setUser] = useState<PublicUser | null>(null);
-  const [phase, setPhase] = useState<"loading" | "restore-error" | "welcome" | "cached" | "ready">("loading");
+  const [token, setToken] = useState(embeddedSession?.token ?? "");
+  const [user, setUser] = useState<PublicUser | null>(embeddedSession?.user ?? null);
+  const [phase, setPhase] = useState<"loading" | "restore-error" | "welcome" | "cached" | "ready">(embedded ? "ready" : "loading");
+  const [signInAgain, setSignInAgain] = useState("");
   useEffect(()=>{if(phase!=="ready"||!user||!token)return;try{return startChannelTelemetry(user.id,token);}catch{}},[phase,user?.id,token]);
   const viewportRef = useMobileViewport(phase === "ready" || phase === "cached");
   const [contacts, setContacts] = useState<PublicContact[]>([]);
@@ -854,12 +874,31 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     return () => document.removeEventListener("visibilitychange", changed);
   }, []);
 
+  const rejectSession = useCallback((credential: string) => {
+    if (embeddedSession) {
+      if (credential === embeddedSession.token) onSessionEnd?.();
+      return;
+    }
+    if (!credential || window.localStorage.getItem(TOKEN_KEY) !== credential) return;
+    restoreAttemptRef.current++; syncSequence.current++;
+    window.localStorage.removeItem(TOKEN_KEY); activeTokenRef.current = "";
+    void forgetCachedProfile(credential).catch(() => {});
+    setToken(""); setUser(null); setContacts([]); setMessages([]); setGroups([]);
+    setGroupMessages([]); setHiddenPeerIds([]); setReadStates([]); setSelectedChat(null);
+    setShowSettings(false); setNotice(""); setSignInAgain(signInAgainMessage(credential));
+    setPhase("welcome");
+  }, [embeddedSession, onSessionEnd, setNotice]);
+
   const request = useCallback(async <T,>(path: string, init: RequestInit = {}, explicitToken?: string) => {
     if (phase === "cached" && !explicitToken) throw new Error("Подключаемся к серверу. Попробуйте ещё раз через несколько секунд.");
     const currentToken = explicitToken ?? token;
     try {
       return await fetchApi<T>(path, init, currentToken, channel);
     } catch (error) {
+      if ((path === "/api/sync" || path === "/api/changes") && isInvalidToken(error)
+          && currentToken === activeTokenRef.current && channel === selectedChannel()) {
+        rejectSession(currentToken);
+      }
       if (isMessageRateLimitError(error)) {
         setNotice("");
         setSendCooldownSeconds(Math.max(
@@ -870,7 +909,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
       }
       throw error;
     }
-  }, [token, channel, phase]);
+  }, [token, channel, phase, rejectSession]);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
@@ -933,6 +972,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   }, [sendCooldownSeconds]);
 
   useEffect(() => {
+    if (embedded) return;
     let savedToken = window.localStorage.getItem(TOKEN_KEY);
     const attempt = ++restoreAttemptRef.current;
     if (!savedToken) { setPhase("welcome"); return; }
@@ -983,13 +1023,9 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
         setToken(savedToken!); setUser(restored); setPhase("ready");
       } catch (error) {
         if (!current()) return;
-        if (error instanceof ApiClientError && error.status === 401 && error.code === "invalid_token") {
-          verified = true; restoreAttemptRef.current++; syncSequence.current++;
-          window.localStorage.removeItem(TOKEN_KEY); activeTokenRef.current = "";
-          void forgetCachedProfile(savedToken!).catch(() => {});
-          setToken(""); setUser(null); setContacts([]); setMessages([]); setGroups([]);
-          setGroupMessages([]); setHiddenPeerIds([]); setReadStates([]); setSelectedChat(null);
-          setPhase("welcome"); setNotice("Сохранённый токен больше не подходит. Введите актуальный.");
+        if (isInvalidToken(error)) {
+          verified = true;
+          rejectSession(savedToken!);
           return;
         }
         const restored = await local;
@@ -998,9 +1034,10 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
       }
     })();
     return () => { cancelled = true; };
-  }, [channel]);
+  }, [channel, embedded, rejectSession]);
 
   useEffect(() => {
+    if (embedded) return;
     function changed(event: StorageEvent) {
       if (event.storageArea !== window.localStorage || (event.key !== TOKEN_KEY && event.key !== null)) return;
       if (event.key === TOKEN_KEY && event.newValue === token) return;
@@ -1008,7 +1045,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     }
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
-  }, [token]);
+  }, [embedded, token]);
 
   const refreshState = useCallback(async () => {
     if (!token || phase === "cached") return;
@@ -1071,7 +1108,8 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     }
     if(data.user&&user&&data.user.id===user.id&&JSON.stringify(data.user)!==JSON.stringify(user)){
       if(user?.nickname&&!data.user.nickname)setNotice("Ник оказался занят при синхронизации. Учётная запись и переписка сохранены.");
-      setUser(data.user);void cacheProfile(token,data.user).catch(()=>{});
+      setUser(data.user);
+      if (!embedded) void cacheProfile(token,data.user).catch(()=>{});
     }
     setInstallationId(data.installationId || "vps-1");
     setContacts(data.contacts);
@@ -1083,7 +1121,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     if (user) noteLocalReads(user.id, data.localReadIds);
     observeMessageSound(data.messages, data.groupMessages, data.syncedAt);
     return data;
-  }, [observeMessageSound, request, token, user, channel, phase, noteLocalReads]);
+  }, [observeMessageSound, request, token, user, channel, phase, noteLocalReads, embedded]);
 
   const restoreLocalState = useCallback(async () => {
     if (!user || !token) return;
@@ -1152,7 +1190,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   }, [phase, flushReadQueue]);
 
   useEffect(() => {
-    if (!("serviceWorker" in navigator)) return;
+    if (embedded || !("serviceWorker" in navigator)) return;
     const enqueue = (target: Omit<NotificationOpen, "nonce">) => setPendingNotification({ ...target, nonce: ++notificationNonce.current });
     const incoming = (event: MessageEvent) => {
       if (event.data?.type !== "notification_open" || event.data?.kind !== "message") return;
@@ -1175,7 +1213,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
       window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
     }
     return () => navigator.serviceWorker.removeEventListener("message", incoming);
-  }, []);
+  }, [embedded]);
 
   useEffect(() => {
     if (phase !== "ready" || !user || !pendingNotification) return;
@@ -1254,7 +1292,9 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
 
   useEffect(() => {
     if (phase !== "ready" || !token) return;
-    if (!notificationOpeningRef.current) void refreshState().catch((error: Error) => setNotice(error.message));
+    if (!notificationOpeningRef.current) void refreshState().catch((error: Error) => {
+      if (activeTokenRef.current === token) setNotice(error.message);
+    });
     const interval = window.setInterval(() => {
       if (document.visibilityState === "visible" && !notificationOpeningRef.current) {
         void refreshState().catch(() => undefined);
@@ -1264,13 +1304,14 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   }, [phase, token, refreshState]);
 
   useEffect(() => {
-    if (phase !== "ready" || !token) return;
+    // A push endpoint belongs to the standalone login and must not be reassigned by an iframe.
+    if (embedded || phase !== "ready" || !token) return;
     setPushState("checking");
     void refreshPushState();
-  }, [phase, token, refreshPushState]);
+  }, [embedded, phase, token, refreshPushState]);
 
   useEffect(() => {
-    if (phase !== "ready" || !token || pushBusy || !("Notification" in window)) return;
+    if (embedded || phase !== "ready" || !token || pushBusy || !("Notification" in window)) return;
     let permission = Notification.permission;
     let disposed = false;
     let status: PermissionStatus | undefined;
@@ -1294,7 +1335,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
       document.removeEventListener("visibilitychange", changed);
       status?.removeEventListener("change", changed);
     };
-  }, [phase, token, pushBusy, refreshPushState]);
+  }, [embedded, phase, token, pushBusy, refreshPushState]);
 
   useEffect(() => {
     if (phase !== "ready" || !user || !sharedIdentifier || sharedContactHandled) return;
@@ -1309,7 +1350,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   usePushActivity(phase === "ready" ? user?.id : undefined, viewVisible && documentVisible, request);
   const notificationCursor = readStates.map((state) => `${state.chatId}:${state.lastReadAt ?? ""}`).sort().join("|")
     + `:${messages.at(-1)?.id ?? ""}:${groupMessages.at(-1)?.id ?? ""}`;
-  usePushNotificationSync(phase === "ready" ? user?.id : undefined, notificationCursor, request);
+  usePushNotificationSync(!embedded && phase === "ready" ? user?.id : undefined, notificationCursor, request);
 
   const readCursors = useMemo(
     () => new Map(readStates.map((state) => [state.chatId, state.lastReadAt ?? ""])),
@@ -1566,6 +1607,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     syncSequence.current++;
     initialPeerSelectionHandledRef.current = false;
     window.localStorage.setItem(TOKEN_KEY, nextToken);
+    setSignInAgain("");
     void cacheProfile(nextToken, nextUser).catch(() => {});
     setToken(nextToken);
     setUser(nextUser);
@@ -1718,6 +1760,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   }
 
   async function logout() {
+    if (embedded) { onSessionEnd?.(); return; }
     const previousUser = user?.id;
     restoreAttemptRef.current++; activeTokenRef.current = "";
     window.localStorage.removeItem(TOKEN_KEY);
@@ -2099,7 +2142,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   const installHelp = showInstallHelp ? <InstallHelpDialog onClose={() => setShowInstallHelp(false)} /> : null;
   if (phase === "welcome" || !user) {
     return <>
-      <WelcomeScreen busy={busy} notice={notices.at(-1)?.text ?? ""} sharedLabel={sharedLabel} onRegister={register} onLogin={login} appInstalled={appInstalled} onInstall={installApplication} />
+      <WelcomeScreen busy={busy} signInAgain={signInAgain} notice={notices.at(-1)?.text ?? ""} sharedLabel={sharedLabel} onRegister={register} onLogin={login} appInstalled={appInstalled} onInstall={installApplication} />
       {installHelp}
     </>;
   }
@@ -2620,6 +2663,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
         onClose={() => setLeaveGroupId(null)}
       />}
       {showSettings && <SettingsDialog
+        embedded={embedded}
         user={user}
         token={token}
         request={request}
@@ -2825,8 +2869,8 @@ function LoadingScreen() {
   );
 }
 
-function WelcomeScreen({ busy, notice, sharedLabel, onRegister, onLogin, appInstalled, onInstall }: { busy: boolean; notice: string; sharedLabel: string; onRegister: (name: string, nickname: string) => void; onLogin: (token: string) => void; appInstalled: boolean; onInstall: () => Promise<void> }) {
-  const [mode, setMode] = useState<"new" | "login">("new");
+function WelcomeScreen({ busy, signInAgain, notice, sharedLabel, onRegister, onLogin, appInstalled, onInstall }: { busy: boolean; signInAgain: string; notice: string; sharedLabel: string; onRegister: (name: string, nickname: string) => void; onLogin: (token: string) => void; appInstalled: boolean; onInstall: () => Promise<void> }) {
+  const [mode, setMode] = useState<"new" | "login">(signInAgain ? "login" : "new");
   const [name, setName] = useState("");
   const [nickname, setNickname] = useState("");
   const [loginToken, setLoginToken] = useState("");
@@ -2884,7 +2928,7 @@ function WelcomeScreen({ busy, notice, sharedLabel, onRegister, onLogin, appInst
       ) : (
         <form onSubmit={(event) => { event.preventDefault(); void onLogin(loginToken); }}>
           <h2>Продолжите общение</h2>
-          <p className="form-hint">Введите ваш секретный токен.</p>
+          {signInAgain ? <p className="inline-error" role="alert">{signInAgain}</p> : <p className="form-hint">Введите ваш секретный токен.</p>}
           <label className="field-label">Секретный токен<input autoFocus required value={loginToken} onChange={(event) => setLoginToken(event.target.value)} placeholder="msg_…" autoComplete="off" /></label>
           <button className="primary-button wide login-button" disabled={busy}>{busy ? "Проверяем…" : "Войти по токену"}</button>
         </form>
@@ -3449,6 +3493,7 @@ function GroupMembersDialog({ group, userId, request, contacts, setNotice, onCha
 }
 
 function SettingsDialog({
+  embedded,
   user,
   token,
   request,
@@ -3473,6 +3518,7 @@ function SettingsDialog({
   onMessageSound,
   onPreviewMessageSound,
 }: {
+  embedded: boolean;
   user: PublicUser;
   token: string;
   request: <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -3504,14 +3550,17 @@ function SettingsDialog({
   const [yandexAvatarUrl, setYandexAvatarUrl] = useState<string>();
   const [view, setView] = useState<"profile" | "avatar" | "notifications">("profile");
   const [showToken, setShowToken] = useState(false);
+  const tasksSession = token.startsWith("tms_");
+  const yandexSession = token.startsWith("tmw_");
   const [confirmTokenReset, setConfirmTokenReset] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [adminAccess, setAdminAccess] = useState(false);
   useEffect(() => {
+    if (embedded) return;
     const controller = new AbortController();
     void request<{admin: boolean}>("/api/admin/access", {signal: controller.signal}).then(data => {if (!controller.signal.aborted) setAdminAccess(data.admin);}).catch(() => {});
     return () => controller.abort();
-  }, [request]);
+  }, [embedded, request]);
   const [busy, setBusy] = useState(false);
 
   async function updateProfile() {
@@ -3683,7 +3732,7 @@ function SettingsDialog({
             </div>
             <button type="button" role="switch" aria-checked={messageSoundEnabled} aria-labelledby="message-sound-label" aria-describedby="message-sound-description" className="secondary-button capability-button" onClick={() => onMessageSound(!messageSoundEnabled)}>{messageSoundEnabled ? "Отключить" : "Включить"}</button>
           </div>
-          <div className="capability-row">
+          {!embedded && <div className="capability-row">
             <span className={`capability-icon ${pushState === "enabled" ? "active" : ""}`}><Glyph name={pushState === "denied" ? "bellOff" : "bell"} /></span>
             <div className="capability-copy">
               <strong>Уведомления</strong>
@@ -3704,7 +3753,7 @@ function SettingsDialog({
             ) : (
               <button type="button" className="primary-button capability-button" disabled={pushBusy || !["disabled", "error"].includes(pushState)} onClick={() => { void onEnablePush(); }}>Включить</button>
             )}
-          </div>
+          </div>}
           <div className="capability-row install-row">
             <span className={`capability-icon ${appInstalled ? "active" : ""}`}><Glyph name="install" /></span>
             <div className="capability-copy">
@@ -3716,11 +3765,19 @@ function SettingsDialog({
         </div> : null}
 
         {view === "profile" && adminAccess ? <div className="settings-section"><a className="notification-help-link" href="/admin/">Администрирование</a></div> : null}
-        {view === "profile" ? <YandexAccount token={token} userId={user.id} selectedAvatar={avatarUrl} onAvatarAvailable={setYandexAvatarUrl} disabled={busy} onSelectAvatar={(url) => {setAvatarUrl(url);setNotice("Фото Яндекса выбрано. Нажмите «Сохранить», чтобы обновить профиль.");}} /> : null}
-        {view === "profile" ? <div className="settings-section token-section">
+        {view === "profile" && !embedded ? <YandexAccount token={token} userId={user.id} selectedAvatar={avatarUrl} onAvatarAvailable={setYandexAvatarUrl} disabled={busy} onSelectAvatar={(url) => {setAvatarUrl(url);setNotice("Фото Яндекса выбрано. Нажмите «Сохранить», чтобы обновить профиль.");}} /> : null}
+        {view === "profile" && embedded && <div className="settings-section token-section">
+          <strong>Вход через «Задачи»</strong>
+          <p className="form-hint">Это окно работает независимо от основного мессенджера.</p>
+          <button type="button" className="danger-link logout-link" onClick={() => { void onLogout(); }}><Glyph name="logout" /> Выйти из этого окна</button>
+        </div>}
+        {view === "profile" && !embedded ? <div className="settings-section token-section">
           {/* Not a <label>: it wraps no input, so the first button became its
               implicit labelled control and inherited :hover from the whole block. */}
-          {token.startsWith("tmw_") ? <><strong>Вход через Яндекс ID</strong><p className="form-hint">Сессия действует 30 дней. Затем можно снова войти через Яндекс. Для входа по токену создайте резервный токен ниже.</p></> : <><div className="field-label">Секретный токен
+          {tasksSession ? <>
+            <strong>Временная сессия</strong>
+            <p className="form-hint">Сессия действует 30 дней. Для повторного входа используйте привязанный Яндекс ID или секретный токен.</p>
+          </> : yandexSession ? <><strong>Вход через Яндекс ID</strong><p className="form-hint">Сессия действует 30 дней. Затем можно снова войти через Яндекс. Для входа по токену создайте резервный токен ниже.</p></> : <><div className="field-label">Секретный токен
             <div className="copy-field">
               <code>{showToken ? token : "•".repeat(Math.min(token.length, 20))}</code>
               <button type="button" onClick={() => setShowToken((visible) => !visible)} aria-label={showToken ? "Скрыть токен" : "Показать токен"} data-tooltip={showToken ? "Скрыть токен" : "Показать токен"}><Glyph name={showToken ? "eyeOff" : "eye"} /></button>
@@ -3730,7 +3787,7 @@ function SettingsDialog({
           <p className="form-hint">Он работает как пароль и API-ключ. Сохраните его и никому не показывайте.</p></>}
 
           <div className="account-actions">
-            <button type="button" className="danger-link token-reset-link" onClick={() => { setConfirmLogout(false); setConfirmTokenReset(true); }}><Glyph name="refresh" /> {token.startsWith("tmw_") ? "Создать резервный токен" : "Сбросить токен"}</button>
+            {!tasksSession && <button type="button" className="danger-link token-reset-link" onClick={() => { setConfirmLogout(false); setConfirmTokenReset(true); }}><Glyph name="refresh" /> {yandexSession ? "Создать резервный токен" : "Сбросить токен"}</button>}
             <button type="button" className="danger-link logout-link" onClick={() => { setConfirmTokenReset(false); setConfirmLogout(true); }}><Glyph name="logout" /> Выйти из этого браузера</button>
           </div>
 
@@ -3750,14 +3807,14 @@ function SettingsDialog({
               <strong>Выйти из этого браузера?</strong>
               <p>Данные входа будут удалены из этого браузера. Чтобы снова открыть диалоги, используйте привязанный Яндекс ID или резервный токен.</p>
               <div>
-                {!token.startsWith("tmw_") ? <button type="button" className="copy-token-button" onClick={() => { void navigator.clipboard.writeText(token); setNotice("Токен скопирован"); }}><Glyph name="copy" /> Скопировать токен</button> : null}
+                {!yandexSession && !tasksSession ? <button type="button" className="copy-token-button" onClick={() => { void navigator.clipboard.writeText(token); setNotice("Токен скопирован"); }}><Glyph name="copy" /> Скопировать токен</button> : null}
                 <button type="button" className="cancel-button" onClick={() => setConfirmLogout(false)}>Отмена</button>
                 <button type="button" className="danger-button" onClick={() => { void onLogout(); }}>Выйти</button>
               </div>
             </div>
           ) : null}
         </div> : null}
-        <ApiChannelSelector userId={user.id} autoCheck hidden={view !== "profile"} />
+        <ApiChannelSelector userId={user.id} credential={token} autoCheck hidden={view !== "profile"} />
         {view === "profile" ? <p className="emoji-credit">Эмодзи © <a href="/emoji/NOTICE.txt" target="_blank" rel="noreferrer">Apple и Microsoft</a> · <a href="/emoji/twemoji-17.0.3/NOTICE.txt" target="_blank" rel="noreferrer">Twemoji</a> · <a href="/emoji/twemoji-17.0.3/LICENSE-GRAPHICS.txt" target="_blank" rel="noreferrer">CC BY 4.0</a></p> : null}
       </section>
     </div>

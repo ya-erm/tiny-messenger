@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { MessengerApp } from "@/components/messenger-app";
+import type { PublicUser } from "@/lib/types";
 
 const TOKEN_KEY = "tiny-messenger:v1:token";
 type User = { id: string; name: string; nickname?: string | null };
@@ -86,7 +87,8 @@ export function TasksConnect({ tasksOrigin }: { tasksOrigin: string }) {
 }
 
 export function TasksEmbed({ tasksOrigin }: { tasksOrigin: string }) {
-  const [credential, setCredential] = useState("");
+  // Each frame owns its session. The standalone app may be using a different account.
+  const [session, setSession] = useState<{token: string; user: PublicUser}>();
   const [error, setError] = useState("");
   const [hostSound, setHostSound] = useState(false);
   const [hostVisible, setHostVisible] = useState(false);
@@ -101,25 +103,14 @@ export function TasksEmbed({ tasksOrigin }: { tasksOrigin: string }) {
       }
       if (event.data?.type !== "tasks:login" || typeof event.data.assertion !== "string" || busy) return;
       busy = true;
-      setCredential("");
+      setSession(undefined);
       setError("");
       setHostSound(event.data.messageSound === "host");
       setHostVisible(event.data.visible === true);
       window.parent.postMessage({ type: "tm:unread", count: 0 }, tasksOrigin);
       try {
-        const result = await api<{ token: string; user: User }>("/api/integrations/tasks/session", { assertion: event.data.assertion });
-        let token = result.token;
-        const existing = localStorage.getItem(TOKEN_KEY);
-        if (existing) {
-          try {
-            const current = await api<{ user: User }>("/api/auth/session", { token: existing }, existing);
-            if (current.user.id === result.user.id) token = existing;
-          } catch { /* Restore an expired or different account using the confirmed link. */ }
-        }
-        if (!disposed) {
-          if (localStorage.getItem(TOKEN_KEY) !== token) localStorage.setItem(TOKEN_KEY, token);
-          setCredential(token);
-        }
+        const result = await api<{ token: string; user: PublicUser }>("/api/integrations/tasks/session", { assertion: event.data.assertion });
+        if (!disposed) setSession(result);
       } catch (error) {
         if (!disposed) setError((error as Error).message);
       } finally {
@@ -133,7 +124,12 @@ export function TasksEmbed({ tasksOrigin }: { tasksOrigin: string }) {
 
   const unread = useCallback((count: number) => window.parent.postMessage({ type: "tm:unread", count }, tasksOrigin), [tasksOrigin]);
   const incoming = useCallback(() => window.parent.postMessage({ type: "tm:message-sound", id: crypto.randomUUID() }, tasksOrigin), [tasksOrigin]);
-  return credential ? <MessengerApp key={credential} embedded viewVisible={hostVisible} onUnread={unread} onIncomingMessage={hostSound ? incoming : undefined} /> : <main className="tasks-connect-page"><section>
+  const endSession = useCallback(() => {
+    setSession(undefined);
+    setError("Сессия мессенджера завершена. Войдите ещё раз.");
+    unread(0);
+  }, [unread]);
+  return session ? <MessengerApp key={session.token} embeddedSession={session} onSessionEnd={endSession} viewVisible={hostVisible} onUnread={unread} onIncomingMessage={hostSound ? incoming : undefined} /> : <main className="tasks-connect-page"><section>
     <h1>Tiny Messenger</h1>
     <p role={error ? "alert" : "status"}>{error || "Открываем ваш профиль…"}</p>
     {error && <button className="primary-button" onClick={() => window.parent.postMessage({ type: "tm:ready" }, tasksOrigin)}>Повторить</button>}
