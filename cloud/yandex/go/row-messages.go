@@ -54,6 +54,13 @@ func (sv *Service) createMessage(ctx context.Context, actor, body M, grouped boo
 	if own(body, "replyToId") {
 		hashInput = append(hashInput, Pair{"replyToId", body["replyToId"]})
 	}
+	quote := m(body["quote"])
+	if body["quote"] != nil {
+		if !truth(body["replyToId"]) || strings.TrimSpace(s(quote, "text")) == "" || !safeInteger(quote["start"]) || n(quote["start"]) < 0 {
+			fail(422, "invalid_quote", "Некорректная цитата")
+		}
+		hashInput = append(hashInput, Pair{"quote", O{{"text", quote["text"]}, {"start", quote["start"]}}})
+	}
 	requestHash := sha(encode(hashInput))
 	return m(sv.rowsTransaction(ctx, false, func(r *Rows) any {
 		if grouped {
@@ -71,12 +78,16 @@ func (sv *Service) createMessage(ctx context.Context, actor, body M, grouped boo
 			}
 		}
 		reply := s(body, "replyToId")
+		var snapshot any
 		if reply != "" {
 			original := r.row(table, reply)
 			if original == nil && !grouped {
 				original = creationMessage(r.Get("states", reply))
-				if original != nil && !visible(r.View(s(actor, "id"), s(original, "sentAt"), s(original, "id"))) {
-					original = nil
+				if original != nil {
+					original = r.View(s(actor, "id"), s(original, "sentAt"), s(original, "id"))
+					if !visible(original) {
+						original = nil
+					}
 				}
 			}
 			valid := original != nil
@@ -87,6 +98,9 @@ func (sv *Service) createMessage(ctx context.Context, actor, body M, grouped boo
 			}
 			if !valid || r.row(table+"Deletion", reply, s(actor, "id")) != nil {
 				fail(404, "reply_not_found", "Сообщение для ответа недоступно")
+			}
+			if quote != nil {
+				snapshot = encode(O{{"senderName", original["senderName"]}, {"text", quote["text"]}, {"start", quote["start"]}})
 			}
 		}
 		attachments := []M{}
@@ -119,6 +133,7 @@ func (sv *Service) createMessage(ctx context.Context, actor, body M, grouped boo
 			base["toUserId"] = recipient
 			base["kind"] = kind
 		}
+		base["replyQuote"] = snapshot
 		data := fullRow(table, base)
 		r.put(table, data, false, false)
 		if !grouped {

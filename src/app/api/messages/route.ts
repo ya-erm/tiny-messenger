@@ -1,4 +1,4 @@
-import { withReplies, assertReplyTarget, replyId } from "@/lib/message-replies";
+import { withReplies, resolveReplyQuote, replyId, replyQuoteInput } from "@/lib/message-replies";
 import { randomUUID } from "node:crypto";
 import { journalLegacyCreation, applyLegacyChange } from "@/lib/mutations/legacy";
 import { ApiError, ok, readJson, route } from "@/lib/api";
@@ -73,6 +73,7 @@ export const POST = route(async (request) => {
   const files = attachmentIds(body.attachmentIds);
   const clientRequestId = messageRequestId(body.clientRequestId);
   const replyToId = replyId(body.replyToId);
+  const quote = replyQuoteInput(body.quote, replyToId);
 
   if (!isUuid(toUserId)) throw new ApiError(422, "invalid_recipient", "Укажите UUID получателя");
   if (toUserId === authenticated.id) throw new ApiError(422, "self_message", "Отправка самому себе отключена");
@@ -120,7 +121,7 @@ export const POST = route(async (request) => {
     }
   }
 
-  const requestHash = messageRequestHash({ toUserId, text, kind, options, files: [...files].sort(), ...(replyToId ? { replyToId } : {}) });
+  const requestHash = messageRequestHash({ toUserId, text, kind, options, files: [...files].sort(), ...(replyToId ? { replyToId, quote } : {}) });
   const { message } = await write(async (tx) => {
     if (clientRequestId) {
       const existing = await tx.message.findUnique({ where: { fromUserId_clientRequestId: { fromUserId: authenticated.id, clientRequestId } }, include: messageInclude });
@@ -131,7 +132,7 @@ export const POST = route(async (request) => {
     }
     const recipient = await tx.user.findUnique({ where: { id: toUserId, deactivatedAt: null }, select: { id: true } });
     if (!recipient) throw new ApiError(404, "recipient_not_found", "Получатель не найден");
-    await assertReplyTarget(tx, authenticated.id, { kind: "peer", id: toUserId }, replyToId);
+    const replyQuote = await resolveReplyQuote(tx, authenticated.id, { kind: "peer", id: toUserId }, replyToId, quote);
     const row = await tx.message.create({
       data: {
         id: clientRequestId || randomUUID(),
@@ -141,7 +142,7 @@ export const POST = route(async (request) => {
         text,
         kind,
         sentAt: typeof body.clientSentAt === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(body.clientSentAt) && Number.isFinite(Date.parse(body.clientSentAt)) ? body.clientSentAt : new Date().toISOString(),
-        clientRequestId, requestHash, replyToId,
+        clientRequestId, requestHash, replyToId, replyQuote,
         ...(options
           ? { options: { create: options.map((option, position) => ({ optionId: option.id, label: option.label, position })) } }
           : {}),

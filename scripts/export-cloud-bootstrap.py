@@ -33,6 +33,9 @@ def receipt(message, reader_id, chat_id):
 def record(message, group=False):
     keys = ['id', 'fromUserId', 'senderName', 'text', 'sentAt', 'editedAt', 'replyToId'] + (['groupId'] if group else ['toUserId', 'kind'])
     result = {key: message[key] for key in keys if message.get(key) is not None}
+    if message.get('replyQuote'):
+        quote = json.loads(message['replyQuote'])
+        result['reply'] = {'senderName': quote['senderName'], 'text': quote['text'], 'quoteStart': quote['start']}
     result['reactions'] = [{key: item[key] for key in ['userId', 'emoji']} for item in tables['GroupMessageReaction' if group else 'MessageReaction'] if item['messageId'] == message['id']]
     if not group:
         options = sorted([item for item in tables['ChoiceOption'] if item['messageId'] == message['id']], key=lambda item: item['position'])
@@ -78,8 +81,8 @@ for user in tables['User']:
             item = dict(message)
             if item.get('replyToId'):
                 original = accessible.get(item['replyToId'])
-                item['reply'] = {'id': item['replyToId'], 'available': bool(original)}
-                if original:
+                item['reply'] = {**item.get('reply', {}), 'id': item['replyToId'], 'available': bool(original)}
+                if original and 'quoteStart' not in item['reply']:
                     item['reply'].update({'senderName': original['senderName'], 'text': original['text'][:240]})
             result.append(item)
         return result

@@ -4,8 +4,8 @@
 export const ROW_TABLES = {
   Group: { keys: ["id"], fields: ["id", "name", "avatarUrl", "avatarBackground", "ownerId", "createdAt", "updatedAt"] },
   GroupMember: { keys: ["groupId", "userId"], fields: ["groupId", "userId"] },
-  Message: { keys: ["id"], fields: ["id", "fromUserId", "toUserId", "senderName", "text", "kind", "sentAt", "editedAt", "answerId", "answerLabel", "answeredAt", "clientRequestId", "requestHash", "replyToId"] },
-  GroupMessage: { keys: ["id"], fields: ["id", "groupId", "fromUserId", "senderName", "text", "sentAt", "editedAt", "clientRequestId", "requestHash", "replyToId"] },
+  Message: { keys: ["id"], fields: ["id", "fromUserId", "toUserId", "senderName", "text", "kind", "sentAt", "editedAt", "answerId", "answerLabel", "answeredAt", "clientRequestId", "requestHash", "replyToId", "replyQuote"] },
+  GroupMessage: { keys: ["id"], fields: ["id", "groupId", "fromUserId", "senderName", "text", "sentAt", "editedAt", "clientRequestId", "requestHash", "replyToId", "replyQuote"] },
   ChoiceOption: { keys: ["messageId", "optionId"], fields: ["messageId", "optionId", "label", "position"] },
   MessageReaction: { keys: ["messageId", "userId"], fields: ["messageId", "userId", "emoji"] },
   MessageDeletion: { keys: ["messageId", "userId"], fields: ["messageId", "userId"] },
@@ -73,6 +73,7 @@ export function mergeRow(previous: RowState | undefined, operation: RowOperation
   return state;
 }
 export function effectiveRowData(state: RowState): RowData {
+  if (state.table === "Message" || state.table === "GroupMessage") return { replyQuote: null, ...state.data };
   // Derive lifecycle protection without altering the field-versioned state:
   // mutating the winning value itself would break out-of-order convergence.
   if (state.table === "Attachment") return {thumbnailKey:null,thumbnailSize:null,...state.data,...(state.data.messageId||state.data.groupMessageId?{status:"attached"}:{})};

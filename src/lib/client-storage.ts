@@ -213,10 +213,12 @@ export function applyCloudChanges(snapshot: CachedSnapshot, batch: {
       }
     }
   }
-  // Resolve quote changes without retaining content from a deleted original.
+  // Excerpts belong to the reply. Only a whole-message preview tracks edits.
   for (const collection of [messages, groupMessages]) for (const [id, message] of collection) if (message.replyToId) {
     const target = collection.get(message.replyToId);
-    if (deletedIds.includes(message.replyToId)) collection.set(id, { ...message, reply: { id: message.replyToId, available: false } } as never);
+    if (message.reply?.quoteStart !== undefined) {
+      if (deletedIds.includes(message.replyToId)) collection.set(id, { ...message, reply: { ...message.reply, available: false } } as never);
+    } else if (deletedIds.includes(message.replyToId)) collection.set(id, { ...message, reply: { id: message.replyToId, available: false } } as never);
     else if (target) collection.set(id, { ...message, reply: { id: target.id, available: true, senderName: target.senderName,
       text: Array.from(target.text || target.attachments?.[0]?.originalName || "Вложение").slice(0, 180).join("") } } as never);
   }
@@ -295,7 +297,7 @@ export async function readCachedSnapshot(userId: string, channel: ChannelId): Pr
     if (operation.type === "message.delete" && item.state !== "failed") hidden.add(operation.deletion.messageId);
   }
   for (const collection of [messages, groupMessages]) for (const [id, message] of collection) if (message.replyToId && hidden.has(message.replyToId))
-    collection.set(id, { ...message, reply: { id: message.replyToId, available: false } } as never);
+    collection.set(id, { ...message, reply: { ...(message.reply?.quoteStart !== undefined ? message.reply : {}), id: message.replyToId, available: false } } as never);
   return { user: preferred?.user, contacts: preferred ? preferred.contacts : [...contacts.values()], groups: preferred ? preferred.groups : [...groups.values()], messages: [...messages.values()].filter((item) => !hidden.has(item.id))
     .sort((a, b) => a.sentAt.localeCompare(b.sentAt) || a.id.localeCompare(b.id)), groupMessages: [...groupMessages.values()].filter((item) => !hidden.has(item.id) && (!preferred || preferred.groups.some((group) => group.id === item.groupId)))
     .sort((a, b) => a.sentAt.localeCompare(b.sentAt) || a.id.localeCompare(b.id)),

@@ -160,7 +160,7 @@ export function createHandler(serviceProvider = getService, configuration = proc
           data = await service.rows.modifyMessage(user, id, body, action === "reaction" ? "reaction" : method === "PATCH" ? "edit" : "delete", true);
         else throw new HttpError(405, "method_not_allowed", "Метод не поддерживается");
       } else if (path === "/api/messages" && method === "POST") {
-        if ((body.kind || "text") === "text" && !body.replyToId && !body.attachmentIds?.length) {
+        if ((body.kind || "text") === "text" && !body.replyToId && body.quote == null && !body.attachmentIds?.length) {
           const at = body.clientSentAt || new Date().toISOString(), id = body.clientRequestId || randomUUID();
           const operation = { protocolVersion: 1, operationId: id, actorId: user.id, deviceId: "00000000-0000-4000-8000-000000000000", occurredAt: at,
             type: "message.create", message: { id, fromUserId: user.id, toUserId: body.toUserId, kind: "text", text: String(body.text || "").trim(), sentAt: at } };

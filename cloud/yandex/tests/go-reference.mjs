@@ -32,6 +32,12 @@ await call('POST','/api/client/telemetry',{id:id(40),deviceId:id(41),sessionId:i
 await call('GET','/api/admin/users');await call('GET','/api/admin/devices?userId='+id(1));
 await call('GET','/api/admin/graph');await call('GET','/api/admin/graph',undefined,2);
 
+const fragment={toUserId:id(1),text:'Ответ',replyToId:id(11),quote:{text:'Привет',start:0},clientRequestId:id(22),clientSentAt:at};
+await call('POST','/api/messages',fragment,2);
+await call('POST','/api/messages',fragment,2);
+await call('POST','/api/messages',{...fragment,quote:{text:'Другое',start:1}},2);
+await call('POST','/api/group-messages',{groupId:id(30),text:'Ответ',replyToId:id(31),quote:{text:'группе',start:2},clientRequestId:id(33),clientSentAt:at},2);
+await call('GET','/api/group-messages/'+id(33));
 const checks={at,reason:'periodic',results:[{channel:'vps-direct',ok:false,latencyMs:12,status:null,error:'network',route:'primary',at},{channel:'yandex-1',ok:true,latencyMs:200,status:200,error:null,route:'gateway',at}]};
 await call('POST','/api/client/telemetry',{id:id(43),deviceId:id(41),sessionId:id(42),sequence:2,at,mode:'auto',channel:'yandex-1',reason:'heartbeat',latencyMs:200,browser:'Chrome',platform:'macOS',pwa:true,appVersion:'0.18.6',origin:'https://tm.example',checks});
 await call('GET','/api/admin/devices?userId='+id(1));

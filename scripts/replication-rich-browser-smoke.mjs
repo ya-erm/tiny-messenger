@@ -29,7 +29,7 @@ try{
  const item=page.locator('[data-message-id]').filter({hasText:text});await item.waitFor({timeout:45000});messageId=await item.getAttribute('data-message-id');assert.ok(messageId);
  await onVps(r=>r.message?.attachments?.[0]?.id===uploadId);
  await item.hover();await item.getByRole('button',{name:'Реакции и действия'}).click();
- await page.getByRole('menuitem',{name:'Изменить',exact:true}).click();await page.waitForFunction(value=>document.querySelector('textarea[aria-label="Сообщение"]')?.value===value,text);await input.fill(text+' edited');assert.equal(await input.inputValue(),text+' edited');await page.getByRole('button',{name:'Сохранить изменение',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Изменить',exact:true}).click();await page.waitForFunction(value=>document.querySelector('[role="textbox"][aria-label="Сообщение"]')?.textContent===value,text);await input.fill(text+' edited');assert.equal(await input.textContent(),text+' edited');await page.getByRole('button',{name:'Сохранить изменение',exact:true}).click();
  await onVps(r=>r.message?.text===text+' edited');
  const updated=page.locator('[data-message-id="'+messageId+'"]');await updated.hover();await updated.getByRole('button',{name:'Реакции и действия'}).click();await page.locator('.reaction-quick [role="menuitemradio"]').first().click();
  await onVps(r=>r.message?.reactions?.some(x=>x.userId===a.id));

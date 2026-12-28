@@ -44,11 +44,19 @@ export const messageInclude = {
 
 export type MessageRow = Prisma.MessageGetPayload<{ include: typeof messageInclude }>;
 
+function savedReply(row: { replyToId: string | null; replyQuote: string | null }) {
+  if (!row.replyToId) return {};
+  const replyToId = row.replyToId;
+  if (!row.replyQuote) return { replyToId };
+  const { text, senderName, start } = JSON.parse(row.replyQuote);
+  return { replyToId, reply: { id: replyToId, quoteStart: start, available: false, senderName, text } };
+}
+
 export function toMessageRecord(row: MessageRow): MessageRecord {
   return {
     ...(row.receiptStatus === "sent" || row.receiptStatus === "read" || row.receiptStatus === "delivered" ? { receiptStatus: row.receiptStatus } : {}),
     ...(row.attachments?.length ? { attachments: row.attachments.map(attachmentInfo) } : {}),
-    ...(row.replyToId ? { replyToId: row.replyToId } : {}),
+    ...savedReply(row),
     id: row.id,
     fromUserId: row.fromUserId,
     toUserId: row.toUserId,
@@ -98,7 +106,7 @@ type GroupMessageRow = Prisma.GroupMessageGetPayload<{ include: typeof groupMess
 export function toGroupMessageRecord(row: GroupMessageRow): GroupMessageRecord {
   return {
     ...(row.attachments?.length ? { attachments: row.attachments.map(attachmentInfo) } : {}),
-    ...(row.replyToId ? { replyToId: row.replyToId } : {}),
+    ...savedReply(row),
     id: row.id,
     groupId: row.groupId,
     fromUserId: row.fromUserId,

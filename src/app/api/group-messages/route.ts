@@ -1,4 +1,4 @@
-import { withReplies, assertReplyTarget, replyId } from "@/lib/message-replies";
+import { withReplies, resolveReplyQuote, replyId, replyQuoteInput } from "@/lib/message-replies";
 import { randomUUID } from "node:crypto";
 import { ApiError, ok, readJson, route } from "@/lib/api";
 import { authenticate } from "@/lib/auth";
@@ -55,13 +55,14 @@ export const POST = route(async (request) => {
   const files = attachmentIds(body.attachmentIds);
   const clientRequestId = messageRequestId(body.clientRequestId);
   const replyToId = replyId(body.replyToId);
+  const quote = replyQuoteInput(body.quote, replyToId);
 
   if (!isUuid(groupId)) throw new ApiError(422, "invalid_group_id", "Укажите UUID группы");
   if (!validLength(text, files.length ? 0 : 1, LIMITS.message)) {
     throw new ApiError(422, "invalid_text", "Сообщение не должно быть пустым");
   }
 
-  const requestHash = messageRequestHash({ groupId, text, files: [...files].sort(), ...(replyToId ? { replyToId } : {}) });
+  const requestHash = messageRequestHash({ groupId, text, files: [...files].sort(), ...(replyToId ? { replyToId, quote } : {}) });
   const { message } = await write(async (tx) => {
     const found = await findGroupForMember(tx, groupId, authenticated.id);
     if (!found) throw new ApiError(404, "group_not_found", "Группа не найдена");
@@ -72,7 +73,7 @@ export const POST = route(async (request) => {
         return { message: publicGroupMessage(toGroupMessageRecord(existing), found, await readStatesForChat(tx, groupId)), group: found, replayed: true };
       }
     }
-    await assertReplyTarget(tx, authenticated.id, { kind: "group", id: groupId }, replyToId);
+    const replyQuote = await resolveReplyQuote(tx, authenticated.id, { kind: "group", id: groupId }, replyToId, quote);
     const row = await tx.groupMessage.create({
       include: groupMessageInclude,
       data: {
@@ -82,7 +83,7 @@ export const POST = route(async (request) => {
         senderName: authenticated.name,
         text,
         sentAt: typeof body.clientSentAt === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(body.clientSentAt) && Number.isFinite(Date.parse(body.clientSentAt)) ? body.clientSentAt : new Date().toISOString(),
-        clientRequestId, requestHash, replyToId,
+        clientRequestId, requestHash, replyToId, replyQuote,
       },
     });
     await attachFiles(tx, authenticated.id, { kind: "group", id: groupId }, files, row.id);

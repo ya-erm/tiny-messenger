@@ -5,6 +5,7 @@ import { read, write, type Db } from "@/lib/db";
 import { endpointId, parseDeliveryCursor, PUSH_DEVICE_DELAY_MS } from "@/lib/push-delivery";
 import { hasPushActivity } from "@/lib/push-activity";
 import { pushConfiguration, sendPushToUser } from "@/lib/push";
+import { plainMessage } from "@/lib/message-format";
 
 
 function shortText(value: string, bytes: number) {
@@ -48,7 +49,7 @@ export async function messagePushState(userId: string) {
     const messages = rows.map((row) => ({
       id: row.id,
       title: shortText(row.groupName ? `${row.name} · ${row.groupName}` : row.name, 96),
-      body: shortText(row.text || "Вложение", 240),
+      body: shortText(plainMessage(row.text) || "Вложение", 240),
       url: `/?chat=${row.kind}:${row.chat}`,
       alert: Boolean(state?.alertAfter && row.sentAt >= state.alertAfter),
     })).reverse();

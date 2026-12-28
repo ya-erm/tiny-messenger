@@ -164,7 +164,7 @@ func (sv *Service) route(ctx context.Context, user, body M, path, method string,
 		}
 		fail(405, "method_not_allowed", "Метод не поддерживается")
 	case path == "/api/messages" && method == "POST":
-		if str(or(body["kind"], "text")) == "text" && !truth(body["replyToId"]) && len(list(body, "attachmentIds")) == 0 {
+		if str(or(body["kind"], "text")) == "text" && !truth(body["replyToId"]) && body["quote"] == nil && len(list(body, "attachmentIds")) == 0 {
 			at := str(or(body["clientSentAt"], now()))
 			id := str(or(body["clientRequestId"], uuid()))
 			operation := M{"protocolVersion": 1, "operationId": id, "actorId": uid, "deviceId": browserDevice, "occurredAt": at, "type": "message.create", "message": M{"id": id, "fromUserId": uid, "toUserId": body["toUserId"], "kind": "text", "text": strings.TrimSpace(s(body, "text")), "sentAt": at}}

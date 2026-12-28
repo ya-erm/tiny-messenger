@@ -229,6 +229,9 @@ func rowDeleted(state M) bool {
 }
 func effectiveRow(state M) M {
 	data := get(state, "data")
+	if s(state, "table") == "Message" || s(state, "table") == "GroupMessage" {
+		return merge(M{"replyQuote": nil}, data)
+	}
 	if s(state, "table") == "Attachment" {
 		data = merge(M{"thumbnailKey": nil, "thumbnailSize": nil}, data)
 		if truth(data["messageId"]) || truth(data["groupMessageId"]) {

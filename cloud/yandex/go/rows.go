@@ -263,7 +263,12 @@ func (r *Rows) messageRecord(data M, viewer string, grouped, resolveReply bool) 
 			}
 		}
 		reply := M{"id": data["replyToId"], "available": target != nil}
-		if target != nil {
+		if truth(data["replyQuote"]) {
+			quote := m(decode(s(data, "replyQuote")))
+			reply["senderName"] = quote["senderName"]
+			reply["text"] = quote["text"]
+			reply["quoteStart"] = quote["start"]
+		} else if target != nil {
 			text := s(target, "text")
 			if text == "" && len(list(target, "attachments")) > 0 {
 				text = s(m(list(target, "attachments")[0]), "originalName")

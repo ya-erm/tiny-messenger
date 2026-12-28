@@ -36,6 +36,8 @@ export interface MessageReply {
   available: boolean;
   senderName?: string;
   text?: string;
+  // UTF-16 offset in the rendered original. Its presence marks a saved excerpt.
+  quoteStart?: number;
 }
 
 // "Deleted for me" marks live in their own table and are applied as a query

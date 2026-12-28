@@ -13,6 +13,7 @@ import { POST as createGroup } from "../src/app/api/groups/route";
 import { PATCH as editGroup } from "../src/app/api/groups/[id]/route";
 import { POST as addMember } from "../src/app/api/groups/[id]/members/route";
 import { POST as createGroupMessage } from "../src/app/api/group-messages/route";
+import { GET as readGroupMessage } from "../src/app/api/group-messages/[id]/route";
 import { POST as createMessage } from "../src/app/api/messages/route";
 import { POST as answer } from "../src/app/api/messages/[id]/answer/route";
 import { DELETE as deleteMessage } from "../src/app/api/messages/[id]/route";
@@ -67,11 +68,17 @@ try{
  assert.equal(await read(db=>db.groupMessageReaction.count({where:{messageId:groupMessage.id,userId:users[1].id}})),1);
  const reply=(await remote("POST","/api/group-messages",{groupId:gid,text:"Cloud reply",replyToId:groupMessage.id,clientRequestId:randomUUID()},1,201)).message;
  assert.equal(reply.reply.available,true);await drain();assert.equal(await read(db=>db.groupMessage.count({where:{id:reply.id}})),1);
+ const excerpt = (await remote("POST", "/api/group-messages", { groupId: gid, text: "Part", replyToId: groupMessage.id,
+   quote: { text: "from cloud", start: 7 }, clientRequestId: randomUUID() }, 1, 201)).message;
+ assert.equal(excerpt.reply.text, "from cloud");
+ await drain();
  await remote("DELETE","/api/group-messages/"+groupMessage.id,{scope:"everyone"},1,403);
  await remote("DELETE","/api/group-messages/"+groupMessage.id,{scope:"me"},1);await drain();
  assert.equal(await read(db=>db.groupMessageDeletion.count({where:{messageId:groupMessage.id,userId:users[1].id}})),1);
  await remote("GET","/api/group-messages/"+groupMessage.id,undefined,1,404);
  assert.equal((await remote("GET","/api/group-messages/"+reply.id,undefined,1)).message.reply.available,false);
+ const savedGroup = await readGroupMessage(new Request("https://vps.example/api/test", { headers: { authorization: "Bearer " + tokens[1] } }), {params:Promise.resolve({ id: excerpt.id })});
+ assert.deepEqual((await savedGroup.json()).data.message.reply, { id: groupMessage.id, available: false, text: "from cloud", quoteStart: 7, senderName: users[0].name });
  const poll=(await local(createMessage,{toUserId:users[1].id,kind:"choice",text:"Ready?",options:[{id:"yes",label:"Да"},{id:"no",label:"Нет"}],clientRequestId:randomUUID()},0,undefined,"POST",201)).message;
  await drain();assert.equal((await remote("GET","/api/messages/"+poll.id,undefined,1)).message.options.length,2);
  await local(answer,{id:"yes"},1,poll.id);await remote("POST","/api/messages/"+poll.id+"/answer",{id:"no"},1);await drain();
@@ -86,7 +93,16 @@ try{
  assert.equal(await read(db=>db.messageReaction.count({where:{messageId:originalId,userId:users[1].id}})),1);
  const quoted=(await remote("POST","/api/messages",{toUserId:users[0].id,text:"Quote from cloud",kind:"text",replyToId:originalId,clientRequestId:randomUUID()},1,201)).message;
  assert.equal(quoted.reply.available,true);await drain();
+ const partial = { toUserId: users[0].id, text: "Part", replyToId: originalId,
+   quote: { text: "Quoted secret", start: 0 }, clientRequestId: randomUUID() };
+ const sent = (await local(createMessage, partial, 1, undefined, "POST", 201)).message;
+ assert.equal(sent.reply.text, "Quoted secret");
+ await local(createMessage, { ...partial, quote: { text: "secret", start: 7 } }, 1, undefined, "POST", 409);
+ await drain();
+ assert.equal((await remote("GET", "/api/messages/" + sent.id, undefined, 0)).message.reply.quoteStart, 0);
  await local(deleteMessage,{scope:"everyone"},0,originalId,"DELETE");await drain();assert.equal((await remote("GET","/api/messages/"+quoted.id,undefined,1)).message.reply.available,false);
+ assert.deepEqual((await remote("GET", "/api/messages/" + sent.id, undefined, 0)).message.reply,
+   { id: originalId, available: false, senderName: users[0].name, text: "Quoted secret", quoteStart: 0 });
  // Real file workflow with isolated object storage double; no file bytes or
  // production credentials are used in this integration test.
  const upload=await remote("POST","/api/attachments/uploads",{chatKind:"peer",chatId:users[1].id,name:"test.png",size:120000,thumbnailSize:12000,contentType:"image/png",clientRequestId:randomUUID()},0,201);

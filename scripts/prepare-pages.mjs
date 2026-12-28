@@ -1,4 +1,5 @@
 // Build input allow-list: no .env, database, credentials or server routes.
+import './prepare-emoji.mjs';
 import {cp,mkdir,readFile,writeFile,symlink,rm} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';

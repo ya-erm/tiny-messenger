@@ -118,6 +118,7 @@ model Message {
   clientRequestId String?
   requestHash     String?
   replyToId       String?
+  replyQuote      String?
 
   from      User              @relation("MessageSender", fields: [fromUserId], references: [id], onDelete: Cascade)
   to        User              @relation("MessageRecipient", fields: [toUserId], references: [id], onDelete: Cascade)
@@ -203,6 +204,7 @@ model GroupMessage {
   clientRequestId String?
   requestHash     String?
   replyToId       String?
+  replyQuote      String?
 
   group     Group                  @relation(fields: [groupId], references: [id], onDelete: Cascade)
   from      User                   @relation(fields: [fromUserId], references: [id], onDelete: Cascade)

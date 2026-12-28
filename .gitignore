@@ -35,6 +35,10 @@ cloud/yandex/dist/
 # Isolated client-only export staging area.
 .pages-build/
 
+# Local emoji packs assembled from pinned npm packages.
+/public/emoji/apple-*/
+/public/emoji/fluent-*/
+
 # Local process crash dumps.
 /core
 /core.*

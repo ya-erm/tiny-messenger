@@ -10,6 +10,7 @@ const modules = new Map();
 for (const file of ['client-storage', 'client-transport', 'mutations/protocol', 'reactions', 'registration-client', 'token-rotation-client']) {
   const code = await readFile(new URL('../src/lib/' + file + '.ts', import.meta.url), 'utf8');
   modules.set('/' + file + '.mjs', ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
+    .replaceAll('process.env.NEXT_PUBLIC_API_CHANNELS', '""').replaceAll('process.env.NEXT_PUBLIC_VM2_CHANNEL', '"0"')
     .replaceAll('process.env.NEXT_PUBLIC_VPS_MIRROR_HOST', '""').replaceAll('process.env.NEXT_PUBLIC_STATIC_CLIENT', '"0"').replaceAll('process.env.NEXT_PUBLIC_CLOUD_API_ORIGIN', '"https://cloud.example"').replaceAll('"./mutations/protocol"', '"./mutations/protocol.mjs"').replaceAll('"../reactions"', '"../reactions.mjs"').replaceAll('"emoji-regex"', '"/emoji-regex.mjs"'));
 }
 modules.set('/emoji-regex.mjs', await readFile(settings.MESSENGER_DEPENDENCIES_DIR + '/emoji-regex/index.mjs', 'utf8'));
@@ -72,10 +73,18 @@ try {
       { type: 'group.message', message: { ...groupMessage, id: replyId, text: 'Reply', replyToId: groupMessageId } }
     ] }).snapshot;
     check(rich.groups.length === 1 && rich.groupMessages.length === 2, 'group feed materialized');
+    const savedQuote = { id: groupMessageId, text: 'Orig', senderName: 'Test', quoteStart: 0, available: true };
+    const quoted = { ...groupMessage, id: crypto.randomUUID(), text: 'Part', replyToId: groupMessageId, reply: savedQuote };
+    rich = s.applyCloudChanges(rich, { installationId: 'yandex-1', cursor: 'yandex-1:3', changes: [
+      { type: 'group.message', message: quoted }, { type: 'group.message', message: { ...groupMessage, text: 'Edited' } }
+    ] }).snapshot;
+    check(rich.groupMessages.find(m => m.id === quoted.id).reply.text === 'Orig', 'selection survives edit');
     rich = s.applyCloudChanges(rich, { installationId: 'yandex-1', cursor: 'yandex-1:4', changes: [
       { type: 'group.message.delete', id: groupMessageId }
     ] }).snapshot;
     check(rich.groupMessages[0].reply.available === false && !rich.groupMessages[0].reply.text, 'deleted quote content removed');
+    const retained = rich.groupMessages.find(m => m.id === quoted.id).reply;
+    check(!retained.available && retained.text === 'Orig' && retained.quoteStart === 0, 'saved excerpt survives deletion');
     const groupCacheUser = crypto.randomUUID();
     await s.saveSnapshot(groupCacheUser, 'vps-1', { ...rich, installationId: 'vps-1' });
     const revoked = s.applyCloudChanges(rich, { installationId: 'yandex-1', cursor: 'yandex-1:5', changes: [{ type: 'group.remove', id: groupId }] }).snapshot;

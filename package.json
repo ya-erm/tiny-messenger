@@ -1,13 +1,13 @@
 {
   "name": "esp32-messenger",
-  "version": "0.19.22",
+  "version": "0.19.23",
   "private": true,
   "packageManager": "pnpm@9.15.0",
   "scripts": {
-    "dev": "prisma generate && prisma migrate deploy && node --watch scripts/server.mjs",
-    "build": "prisma generate && next build --webpack",
+    "dev": "node scripts/prepare-emoji.mjs && prisma generate && prisma migrate deploy && node --watch scripts/server.mjs",
+    "build": "node scripts/prepare-emoji.mjs && prisma generate && next build --webpack",
     "start": "prisma migrate deploy && NODE_ENV=production node scripts/server.mjs",
-    "typecheck": "prisma generate && tsc --noEmit",
+    "typecheck": "node scripts/prepare-emoji.mjs && prisma generate && tsc --noEmit",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
@@ -35,16 +35,24 @@
     "emoji-regex": "^11.0.0",
     "next": "16.3.0",
     "prisma": "7",
+    "prosemirror-commands": "1.7.3",
+    "prosemirror-history": "1.5.3",
+    "prosemirror-keymap": "1.2.3",
+    "prosemirror-model": "1.26.0",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-view": "1.46.0",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "web-push": "^3.6.7",
     "ws": "^8.21.3"
   },
   "devDependencies": {
+    "@lobehub/fluent-emoji-3d": "1.1.0",
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/web-push": "^3.6.4",
+    "emoji-datasource-apple": "16.0.0",
     "typescript": "^5.9.0"
   },
   "engines": {

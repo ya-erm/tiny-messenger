@@ -100,7 +100,9 @@ export function createRowService(baseDatabase, native, installationId) {
           }
         }
       } catch (error) { if (!(error instanceof HttpError)) throw error; }
-      result.reply = target ? { id: data.replyToId, available: true, senderName: target.senderName,
+      const quote = data.replyQuote && JSON.parse(data.replyQuote);
+      result.reply = quote ? { id: data.replyToId, available: Boolean(target), senderName: quote.senderName, text: quote.text, quoteStart: quote.start }
+        : target ? { id: data.replyToId, available: true, senderName: target.senderName,
         text: Array.from(target.text || target.attachments?.[0]?.originalName || "Вложение").slice(0, 180).join("") } : { id: data.replyToId, available: false };
     }
     return result;
@@ -238,7 +240,10 @@ export function createRowService(baseDatabase, native, installationId) {
       if (kind === "choice" && !options) throw new HttpError(422, "invalid_options", "Нужны варианты ответа");
       const requestId = body.clientRequestId;
       if (requestId && !uuid(requestId)) throw new HttpError(422, "invalid_request_id", "Некорректный ID отправки");
-      const requestHash = hash({ recipient, text, kind, files: [...files].sort(), options, replyToId: body.replyToId });
+      const quote = body.quote == null ? undefined : { text: body.quote.text, start: body.quote.start };
+      if (quote && (!body.replyToId || !clean(quote.text) || !Number.isSafeInteger(quote.start) || quote.start < 0))
+        throw new HttpError(422, "invalid_quote", "Некорректная цитата");
+      const requestHash = hash({ recipient, text, kind, files: [...files].sort(), options, replyToId: body.replyToId, quote });
       return database.transaction(async (tx) => {
         if (grouped) await group(tx, recipient, actor.id);
         else if (!await user(tx, recipient)) throw new HttpError(404, "recipient_not_found", "Получатель не найден");
@@ -248,15 +253,18 @@ export function createRowService(baseDatabase, native, installationId) {
           if (!original || original.requestHash !== requestHash) throw new HttpError(409, "message_request_conflict", "Идентификатор уже использован");
           return messageRecord(tx, original, actor.id, grouped);
         }
+        let replyQuote;
         if (body.replyToId) {
           let original = await row(tx, table, [body.replyToId]);
           if (!original && !grouped) {
             original = (await tx.get("states", body.replyToId))?.operations?.find((op) => op.type === "message.create")?.message;
             const own = original && await tx.getView(actor.id, original.sentAt, original.id);
             if (!own || own.deleted || own.hidden) original = undefined;
+            else original = own;
           }
           if (!original || (grouped ? original.groupId !== recipient : ![original.fromUserId, original.toUserId].includes(actor.id) || ![original.fromUserId, original.toUserId].includes(recipient))) throw new HttpError(404, "reply_not_found", "Сообщение для ответа недоступно");
           if (await row(tx, table + "Deletion", [body.replyToId, actor.id])) throw new HttpError(404, "reply_not_found", "Сообщение для ответа недоступно");
+          if (quote) replyQuote = JSON.stringify({ senderName: original.senderName, ...quote });
         }
         const attachments = [];
         for (const id of files) {
@@ -268,6 +276,7 @@ export function createRowService(baseDatabase, native, installationId) {
         if (body.clientSentAt !== undefined && (typeof body.clientSentAt !== "string" || !Number.isFinite(Date.parse(body.clientSentAt)) || new Date(body.clientSentAt).toISOString() !== body.clientSentAt)) throw new HttpError(422, "invalid_timestamp", "Некорректное время отправки");
         const id = requestId || randomUUID(), sentAt = body.clientSentAt || new Date().toISOString();
         const data = full(table, { id, fromUserId: actor.id, senderName: actor.name, text, sentAt, ...(grouped ? { groupId: recipient } : { toUserId: recipient, kind }), clientRequestId: requestId, requestHash, replyToId: body.replyToId });
+        if (replyQuote) data.replyQuote = replyQuote;
         await put(tx, table, data);
         if (!grouped) { await service.clearConversation(tx, actor.id, recipient); await service.clearConversation(tx, recipient, actor.id); }
         for (let position = 0; position < (options || []).length; position++) await put(tx, "ChoiceOption", { messageId: id, optionId: options[position].id, label: clean(options[position].label), position });

@@ -364,6 +364,14 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .message-selection-mark .glyph { width: 13px; height: 13px; }
 .message-sender { display: block; margin-bottom: 4px; color: var(--orange); font-size: 10px; font-weight: 800; }
 .message-bubble p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.55; }
+.message-text code, .message-editor :is(code, pre) { padding: .1em .3em; border-radius: 4px; background: color-mix(in srgb, currentColor 11%, transparent); font: .95em/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.message-text .message-code-block, .message-text .message-blockquote { display: inline-block; width: 100%; vertical-align: top; padding: 5px 9px; border-radius: 6px; }
+.message-text .message-blockquote { border-left: 3px solid; background: color-mix(in srgb, currentColor 8%, transparent); }
+::highlight(reply-fragment) { color: #2b2419; background: #ffda79; }
+.quote-action { position: relative; z-index: 6; flex: none; height: 0; }
+.quote-action button { position: absolute; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; border-radius: 20px; border: 1px solid var(--green-line); background: var(--raised); color: var(--green-dark-ink); font-size: 13px; font-weight: 700; padding: 9px 15px; box-shadow: 0 3px 16px #15291d26; cursor: pointer; }
+.quote-action button:hover { background: var(--green-tint); }
+.quote-action svg, .format-buttons svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .message-link { color: var(--green-dark-ink); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .outgoing .message-link { color: #fff; }
 .message-link:hover { text-decoration-thickness: 2px; }
@@ -403,9 +411,22 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .no-conversation { display: grid; place-items: center; align-content: center; height: 100%; }
 
 .composer { flex: 0 0 auto; padding: 13px var(--conversation-inline-inset) 17px; background: var(--veil-composer); border-top: 1px solid var(--line); }
-.composer-line { display: flex; gap: 8px; align-items: flex-end; }
-.composer textarea { min-width: 0; min-height: 43px; max-height: 120px; flex: 1; resize: none; padding: 12px 14px; color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: 14px; outline: none; font-size: 12px; line-height: 1.5; box-shadow: inset 0 1px 2px rgba(31,45,37,.03); }
-.composer textarea:focus { background: var(--raised); border-color: var(--green-ink); box-shadow: 0 0 0 3px rgba(47,111,87,.1); }
+.composer-line { position: relative; display: flex; gap: 8px; align-items: flex-end; }
+.message-editor { position: relative; min-width: 0; flex: 1; font-size: 14px; line-height: 22px; }
+.message-editor .ProseMirror {
+  min-height: 44px; max-height: 142px; overflow-y: auto; overscroll-behavior: contain;
+  white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 14px; color: var(--ink);
+  background: var(--raised); border: 1px solid var(--line); border-radius: 14px; outline: none;
+  box-shadow: inset 0 1px 2px rgba(31,45,37,.03);
+}
+.message-editor .ProseMirror:focus { border-color: var(--green-ink); box-shadow: 0 0 0 3px rgba(47,111,87,.1); }
+.message-editor[data-empty="true"]:has(.ProseMirror > p:only-child)::before {
+  content: attr(data-placeholder); pointer-events: none; position: absolute; inset: 11px 15px auto;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted);
+}
+.message-editor :is(p, pre, blockquote) { margin: 0; white-space: pre-wrap; }
+.message-editor blockquote { padding: 3px 9px; background: var(--green-tint); border-left: 3px solid var(--green); border-radius: 5px; }
+.message-editor ::selection { background: color-mix(in srgb, var(--green) 25%, transparent); }
 .send-button { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; color: #fff; background: var(--green); border: 0; border-radius: 13px 13px 13px 4px; cursor: pointer; box-shadow: 0 8px 16px rgba(47,111,87,.22); }
 .send-button:hover { background: var(--green-dark); }
 .send-button:disabled { opacity: .45; cursor: default; }
@@ -785,6 +806,17 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .theme-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 8px; padding: 4px; background: var(--hover); border-radius: 11px; }
 .theme-switch button { padding: 9px 5px; color: var(--muted); background: transparent; border: 0; border-radius: 8px; font-size: 10px; font-weight: 800; cursor: pointer; }
 .theme-switch button.active { color: var(--ink); background: var(--raised); box-shadow: 0 3px 12px rgba(41,47,43,.08); }
+.emoji-styles { min-width: 0; margin: 18px 0 0; border: 0; padding: 0; }
+.emoji-styles legend { padding: 0; }
+.emoji-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 6px; margin-top: 8px; }
+.emoji-options label { position: relative; display: grid; justify-items: center; gap: 6px; padding: 10px 0 8px; border-radius: 10px; background: var(--hover); color: var(--label); font-size: 10px; font-weight: 700; cursor: pointer; }
+.emoji-options input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.emoji-options label:has(:checked) { background: var(--raised); color: var(--green-ink); box-shadow: inset 0 0 0 1.5px var(--green-ink); }
+.emoji-options label:has(:focus-visible) { outline: 2px solid var(--green-ink); outline-offset: 2px; }
+.emoji-sample { display: flex; align-items: center; gap: 4px; font-size: 21px; line-height: 1.1; pointer-events: none; }
+@media (max-width: 420px) {
+  .emoji-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 .rate-limit-dialog, .action-dialog { color: var(--ink); }
 
@@ -859,7 +891,7 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
     -webkit-user-select: none;
     user-select: none;
   }
-  :is(.message-stream, .message-menu, .composer-tools) :is(input, textarea, [contenteditable="true"]) {
+  :is(.message-stream, .message-menu, .composer-tools) :is(input, textarea, [contenteditable="true"], [data-quotable] .message-text, [data-quotable] .message-text *) {
     -webkit-touch-callout: default;
     -webkit-user-select: text;
     user-select: text;
@@ -908,13 +940,64 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 
 /* A single compact row; menus share the same themed controls on every screen. */
 .composer-tools { position: relative; display: flex; gap: 2px; flex: 0 0 auto; }
+.composer .format-toggle { font-size: 17px; font-weight: 650; flex: none; margin-left: -4px; }
+.composer { position: relative; }
+.composer .composer-format { left: var(--conversation-inline-inset); bottom: calc(100% + 5px); width: min(318px, calc(100% - 2 * var(--conversation-inline-inset))); border-radius: 14px; padding: 5px; box-shadow: 0 4px 18px #15291d1f; }
+.format-buttons, .format-link { display: flex; align-items: center; gap: 2px; }
+.composer-format button, .format-link button { flex: 0 1 38px; min-width: 0; height: 36px; padding: 0; display: grid; place-items: center; font-size: 17px; background: transparent; color: var(--label); border: 0; border-radius: 9px; cursor: pointer; }
+.composer-format button:hover { color: var(--green-ink); background: var(--hover); }
+.composer-format button[aria-pressed="true"] { color: var(--green-dark-ink); background: var(--green-soft); }
+.selection-formats button[aria-pressed="true"]::after { content: "✓"; color: var(--green-ink); }
+.format-buttons button:nth-child(5), .format-buttons button:last-child { margin-left: 6px; box-shadow: -7px 0 0 -6px var(--line); }
+.format-link input { flex: 1; min-width: 0; font-size: 14px; padding: 8px; border-radius: 9px; border: 1px solid var(--line); background: var(--raised); color: var(--ink); }
+.format-link button:first-of-type { flex-basis: 80px; color: var(--green-ink); font-size: 13px; font-weight: bold; }
+.format-link button:disabled { opacity: .45; cursor: default; }
 .composer-tool { width: 40px; height: 44px; display: grid; place-items: center; padding: 8px; border: 0; border-radius: 12px; color: var(--label); background: transparent; cursor: pointer; }
 .composer-tool:hover, .composer-tool[aria-expanded="true"] { color: var(--green-ink); background: var(--hover); }
 .composer-tool:focus-visible, .composer-popover button:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
 .composer-tool:disabled, .composer-popover button:disabled { opacity: .45; cursor: default; }
 .composer-tool svg, .composer-popover svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.format-buttons button svg { width: 19px; height: 19px; }
 .composer-popover { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 125; width: 310px; max-width: calc(100vw - 36px); overflow-y: auto; overscroll-behavior: contain; padding: 8px; color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 36px #0003; }
 .composer-attachment-menu { width: 270px; }
+@media (max-width: 800px), (hover: none) and (pointer: coarse) {
+  .composer .format-toggle { display: none; }
+}
+.selection-format {
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 100%;
+  padding: 4px;
+  background: color-mix(in srgb, var(--raised) 94%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.selection-format:has([aria-expanded="false"]) { bottom: calc(100% + 54px); }
+.selection-format:has(.format-link) { width: 100%; padding: 8px; }
+.selection-format .format-link input { font-size: 16px; }
+.selection-format-toggle, .selection-formats button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+  width: 100%;
+  min-height: 41px;
+  padding: 7px 16px;
+  font-size: 15px;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-radius: 11px;
+  cursor: pointer;
+}
+.selection-format-toggle { font-weight: 650; }
+.selection-format-toggle::after { content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.8px 1.8px 0; transform: rotate(-135deg); }
+.selection-format-toggle[aria-expanded="true"]::after { transform: rotate(45deg); }
+.selection-formats { width: 214px; border-top: 1px solid var(--line); max-height: max(82px, calc(var(--tm-viewport-height, 100dvh) - 200px)); overflow-y: auto; overscroll-behavior: contain; }
+.selection-format button:active { background: var(--hover); }
 .composer-attachment-menu > button { width: 100%; min-height: 54px; display: flex; align-items: center; gap: 13px; padding: 9px 12px; text-align: left; font: inherit; font-size: 13px; border: 0; border-radius: 10px; color: var(--ink); background: transparent; cursor: pointer; }
 .composer-attachment-menu > button:hover:not(:disabled) { background: var(--hover); }
 .composer-attachment-menu button span { display: grid; gap: 3px; }
@@ -942,11 +1025,11 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
   .app-shell, .app-shell.tasks-embedded { position: fixed; top: var(--tm-viewport-top, 0px); inset-inline: 0; height: var(--tm-viewport-height, 100dvh); min-height: 0; overflow: hidden; }
   .app-shell { touch-action: manipulation; }
   .messenger, .tasks-embedded .messenger { height: 100%; min-height: 0; }
-  .message-stream, .contact-list, .modal-card, .message-menu, .contact-search-results, .composer textarea { overscroll-behavior: contain; }
+  .message-stream, .contact-list, .modal-card, .message-menu, .contact-search-results { overscroll-behavior: contain; }
   /* Keep this after the picker styles: its 12px search and 11px selects used
      to override the generic mobile rule and trigger iOS focus zoom. */
   input:not([type="file"]):not([type="range"]), textarea, select,
-  .composer textarea, .field-label input, .option-fields input,
+  .message-editor, .field-label input, .option-fields input,
   .reaction-search, .reaction-catalog-controls select { font-size: 16px; }
 }
 
@@ -955,9 +1038,24 @@ body:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after { opacity: 0; }
 .message-reply strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .message-reply > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 13px; }
 .message-reply:disabled { opacity: .65; cursor: default; }
+.message-reply.saved-quote:disabled { opacity: 1; }
+.saved-quote strong .glyph { width: 1em; height: 1em; margin-right: 4px; vertical-align: -.12em; }
+.saved-quote > span { display: block; white-space: pre-wrap; }
+.saved-quote small { opacity: .72; font-size: 10px; }
 .message-reply:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .reply-banner .editing-copy { min-width: 0; }
-.reply-banner .editing-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reply-banner .editing-copy strong { font-size: 11px; }
+.reply-banner .editing-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--label); }
+@media (min-width: 801px) and (hover: hover) {
+  .composer:has(.reply-banner) { padding-top: 6px; }
+  .composer .reply-banner { padding: 0 4px 0 9px; margin-bottom: 4px; border: none; background: transparent; }
+  .reply-banner .editing-copy { display: flex; align-items: baseline; gap: 8px; }
+  .reply-banner .editing-copy strong { flex: none; max-width: 40%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; }
+  .reply-banner .editing-copy small { margin: 0; }
+  .reply-banner .reply-label { display: none; }
+  .reply-banner .small-icon-button { width: 28px; height: 28px; border: none; background: transparent; }
+  .reply-banner .small-icon-button:hover { background: var(--hover); }
+}
 
 .api-channel-controls { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
 .api-channel-select { position: relative; flex: 1; min-width: 0; }

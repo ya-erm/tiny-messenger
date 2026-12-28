@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['src/**', 'public/**', 'package.json', 'pnpm-lock.yaml', 'prisma/schema.prisma', 'scripts/prepare-pages.mjs', '.github/workflows/pages.yml']
+    paths: ['src/**', 'public/**', 'package.json', 'pnpm-lock.yaml', 'prisma/schema.prisma', 'scripts/prepare-pages.mjs', 'scripts/prepare-emoji.mjs', '.github/workflows/pages.yml']
 permissions:
   contents: read
   pages: write

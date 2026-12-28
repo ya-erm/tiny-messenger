@@ -12,7 +12,6 @@ import { ReactionPicker } from "@/components/reaction-picker";
 import { usePushActivity, usePushNotificationSync } from "@/components/use-push-coordination";
 import { reloadApplication, useAppUpdates } from "@/components/use-app-updates";
 import { useMobileViewport } from "@/components/use-mobile-viewport";
-import { useGrowingTextarea } from "@/components/use-growing-textarea";
 import { useConversationScroll } from "@/components/use-conversation-scroll";
 import { useNotificationBackSwipe } from "@/components/use-notification-back-swipe";
 import { useLocalDay } from "@/components/use-local-day";
@@ -21,13 +20,16 @@ import { MessageDatePinning } from "@/components/floating-message-date";
 import { formatMessageDate, localDateKey } from "@/lib/message-dates";
 import { useMessageSound } from "@/components/use-message-sound";
 import { NotificationHelp } from "@/components/notification-help";
-import { Emoji, EmojiText } from "@/components/emoji";
+import { Emoji, EmojiProvider, EmojiStylePicker, EmojiText } from "@/components/emoji";
 import { MessageText } from "@/components/message-text";
+import { QuoteAction, QuoteIcon, ReplyPreview, selectedQuote, type SelectionQuote } from "@/components/message-quote";
+import { plainMessage } from "@/lib/message-format";
 import { AttachmentCard, AttachmentDrafts, useAttachmentDraft, type AttachmentRequest } from "@/components/attachments";
 import { attachmentPreview, type AttachmentInfo, type AttachmentLimits } from "@/lib/attachment-types";
 import { ComposerTools } from "@/components/composer-tools";
+import { useComposerFormat } from "@/components/composer-format";
 import { clipboardFiles } from "@/lib/clipboard-files";
-import { LIMITS } from "@/lib/constants";
+import { JSON_BODY_LIMIT, LIMITS } from "@/lib/constants";
 import { isUuid } from "@/lib/validation";
 import { publicAvatarUrl, animalAvatars, animalNames, randomAnimalName } from "@/lib/names";
 import { reactionLabel } from "@/lib/reactions";
@@ -191,7 +193,7 @@ type ChatEntry = { ref: ChatRef; name: string; avatarUrl?: string; avatarBackgro
 type ChatMessage = PublicMessage | PublicGroupMessage;
 type SendInput = { text: string; kind: "text" | "choice"; left: string; right: string; attachments: AttachmentInfo[]; clientRequestId: string; clientSentAt: string; reply?: MessageReply };
 type ReadState = { chatId: string; lastDeliveredAt?: string; lastReadAt?: string };
-type NotificationOpen = { messageId: string; accountId?: string; chat?: ChatRef; nonce: number };
+type NotificationOpen = { messageId: string; accountId?: string; chat?: ChatRef; nonce: number; quote?: SelectionQuote };
 
 function notificationTarget(url: URL, data?: { messageId?: unknown; userId?: unknown }): Omit<NotificationOpen, "nonce"> | null {
   const messageId = data?.messageId ?? url.searchParams.get("message");
@@ -207,6 +209,20 @@ function notificationTarget(url: URL, data?: { messageId?: unknown; userId?: unk
 
 function isDirectMessage(message: ChatMessage): message is PublicMessage {
   return "toUserId" in message;
+}
+
+function outgoingBody(message: ChatMessage) {
+  return {
+    ...(isDirectMessage(message)
+      ? { toUserId: message.toUserId, kind: message.kind, options: message.options }
+      : { groupId: message.groupId }),
+    text: message.text,
+    attachmentIds: message.attachments?.map(file => file.id),
+    clientRequestId: message.id,
+    clientSentAt: message.sentAt,
+    replyToId: message.replyToId,
+    quote: message.reply?.quoteStart !== undefined ? { text: message.reply.text, start: message.reply.quoteStart } : undefined,
+  };
 }
 
 function chatKey(ref: ChatRef) {
@@ -576,7 +592,7 @@ function AnswerBubble({
         <span className="answer-sender">{answererName}</span>
         <div className="reply-preview">
           <strong>{message.senderName}</strong>
-          <p><EmojiText text={message.text} /></p>
+          <p><MessageText text={message.text} disabled /></p>
         </div>
         <p className="answer-text"><EmojiText text={message.answer.label} /></p>
         <footer><time>{formatTime(message.answer.answeredAt)}</time></footer>
@@ -763,7 +779,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   const closeConversation = useCallback(() => setSelectedChat(null), []);
   const messageStreamRef = useRef<HTMLDivElement>(null);
   const [pendingNotification, setPendingNotification] = useState<NotificationOpen | null>(null);
-  const [focusedNotification, setFocusedNotification] = useState<{ chat: string; id: string; nonce: number } | null>(null);
+  const [focusedNotification, setFocusedNotification] = useState<{ chat: string; id: string; nonce: number; quote?: SelectionQuote } | null>(null);
   const notificationFocusRef = useRef<NotificationOpen | null>(null);
   const notificationNonce = useRef(0);
   const syncSequence = useRef(0);
@@ -804,11 +820,11 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   // Capture the edit target when the editor opens so sync cannot reinitialize the draft.
   const [editingMessage, setEditingMessage] = useState<Pick<ChatMessage, "id" | "text"> | null>(null);
   const editingMessageId = editingMessage?.id;
-  const [replyTarget, setReplyTarget] = useState<{ chat: string; id: string } | null>(null);
+  const [replyTarget, setReplyTarget] = useState<{ chat: string; id: string; quote?: SelectionQuote } | null>(null);
   useEffect(() => {
     if (!selectedChat || replyTarget?.chat !== chatKey(selectedChat) || editingMessageId) setReplyTarget(null);
   }, [selectedChat, editingMessageId, replyTarget?.chat]);
-  const [messageMenu, setMessageMenu] = useState<{ id: string; style: CSSProperties; above: boolean } | null>(null);
+  const [messageMenu, setMessageMenu] = useState<{ id: string; style: CSSProperties; above: boolean; quote?: SelectionQuote } | null>(null);
   const [reactingMessageIds, setReactingMessageIds] = useState<string[]>([]);
   const reactionRequestsRef = useRef(new Set<string>());
   const messageMenuRef = useRef<HTMLDivElement>(null);
@@ -1089,14 +1105,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
       (operation, target) => send<{ status?: string }>("/api/mutations", operation, target, false),
       async ({ message }, target) => {
         const direct = isDirectMessage(message);
-        const body = {
-          ...(direct ? { toUserId: message.toUserId, kind: message.kind, options: message.options } : { groupId: message.groupId }),
-          text: message.text,
-          attachmentIds: message.attachments?.map(file => file.id),
-          clientRequestId: message.id,
-          clientSentAt: message.sentAt,
-          replyToId: message.replyToId,
-        };
+        const body = outgoingBody(message);
         // Uploaded files and replay receipts belong to the original installation.
         const result = await send<{ message: ChatMessage }>(direct ? "/api/messages" : "/api/group-messages", body, target, true);
         if (result.message?.id !== message.id) throw Error("Сервер не подтвердил отправку");
@@ -1191,7 +1200,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
       setSelectedMessageIds(null);
       setEditingMessage(null);
       setSelectedChat(chat);
-      setFocusedNotification({ chat: chatKey(chat), id: message.id, nonce: pendingNotification.nonce });
+      setFocusedNotification({ chat: chatKey(chat), id: message.id, nonce: pendingNotification.nonce, quote: pendingNotification.quote });
     }).catch((error: Error) => {
       if (!cancelled) { notificationFocusRef.current = null; setNotice(error.message); }
     }).finally(() => { if (!cancelled) setPendingNotification(null); });
@@ -1529,6 +1538,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     isUnreadMessage,
     (phase === "ready" || phase === "cached") && viewVisible && documentVisible,
     selectedChat && focusedNotification?.chat === chatKey(selectedChat) ? focusedNotification.id : undefined,
+    focusedNotification?.quote,
   );
   const membersGroup = groups.find((group) => group.id === membersGroupId) ?? null;
   const voicePeers = useMemo(() => peers.map((peer) => ({
@@ -1800,6 +1810,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     setBusy(true);
     try {
       const id = input.clientRequestId;
+      if (input.reply && !input.reply.available) throw Error("Оригинал недоступен. Отмените ответ, чтобы отправить сообщение отдельно.");
       if (selectedChat.kind === "peer" && input.kind === "text" && !input.attachments.length && !input.reply) {
         const base = mutationBase(user.id);
         await enqueueOperation({ ...base, occurredAt: input.clientSentAt, operationId: id, type: "message.create",
@@ -1813,6 +1824,9 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
           ...common, toUserId: selectedChat.id, kind: input.kind,
           options: input.kind === "choice" ? [{ id: "1", label: input.left }, { id: "2", label: input.right }] : undefined,
         };
+        if (new TextEncoder().encode(JSON.stringify(outgoingBody(message))).byteLength > JSON_BODY_LIMIT) {
+          throw Error("Сообщение вместе с цитатой и служебными полями превышает 16 КиБ. Сократите текст.");
+        }
         const target = channel === "default" && API_CHANNELS.some(item => item.id === installationId) ? installationId : channel;
         await queueMutation(user.id, target, { type: "outbox.send", operationId: id, occurredAt: input.clientSentAt, message }, user.name);
         await restoreLocalState();
@@ -1978,6 +1992,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   // Fixed rather than absolute inside the row: the stream scrolls with
   // overflow-y, which would clip a menu opened on the last message.
   const openMessageMenu = (messageId: string, bubble: HTMLElement, trigger?: HTMLElement) => {
+    const quote = selectedQuote(bubble);
     if (window.matchMedia("(hover: none), (any-pointer: coarse)").matches
       && !document.activeElement?.matches("input, textarea, [contenteditable='true']")) {
       window.getSelection()?.removeAllRanges();
@@ -1992,6 +2007,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     messageMenuTriggerRef.current = trigger ?? bubble.querySelector<HTMLElement>(".message-reaction-trigger");
     setMessageMenu({
       id: messageId,
+      quote,
       above,
       style: {
         top: above ? undefined : rect.bottom + 6,
@@ -2006,6 +2022,15 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     window.clearTimeout(longPressRef.current.timer);
     longPressRef.current = null;
   };
+
+  function startReply(id: string, quote?: SelectionQuote) {
+    if (!selectedEntry) return;
+    window.getSelection()?.removeAllRanges();
+    setMessageMenu(null);
+    setEditingMessage(null);
+    setSelectedMessageIds(null);
+    setReplyTarget({ chat: chatKey(selectedEntry.ref), id, quote });
+  }
 
   // Editing needs exactly one of your own text messages. The button names the
   // reason it is off rather than one catch-all sentence, which read as wrong
@@ -2080,6 +2105,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   }
 
   return (
+    <EmojiProvider>
     <main ref={viewportRef} className={`app-shell${embedded ? " tasks-embedded" : ""}`}>
       <div className={`messenger ${selectedEntry ? "has-conversation" : ""}`}>
         <aside className="sidebar">
@@ -2126,8 +2152,9 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
               const { ref, peer, group } = entry;
               const { last, unread } = chatSummaries.get(chatKey(ref)) ?? { last: undefined, unread: 0 };
               const sidebarMenuOpen = sameChat(sidebarActionsChat, ref);
+              const lastText = last && (plainMessage(last.text) || (last.attachments?.length ? "📎 " + last.attachments[0].originalName : ""));
               const preview = last
-                ? group ? `${last.fromUserId === user.id ? "Вы" : last.senderName}: ${last.text || (last.attachments?.length ? "📎 " + last.attachments[0].originalName : "")}` : last.text || (last.attachments?.length ? "📎 " + last.attachments[0].originalName : "")
+                ? group ? `${last.fromUserId === user.id ? "Вы" : last.senderName}: ${lastText}` : lastText
                 : group ? pluralize(group.members.length, ["участник", "участника", "участников"]) : peer && !peer.saved ? "Не сохранён" : null;
               const openActions = () => {
                 setSelectedMessageIds(null);
@@ -2235,7 +2262,8 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
             onSend={sendMessage}
             reply={replyTarget?.chat === chatKey(selectedEntry.ref) ? (() => {
               const original = conversation.find((message) => message.id === replyTarget.id);
-              return original ? { id: original.id, available: true, senderName: original.senderName, text: original.text || original.attachments?.[0]?.originalName || "Вложение" }
+              return original ? { id: original.id, available: true, senderName: original.senderName, quoteStart: replyTarget.quote?.quoteStart,
+                text: replyTarget.quote?.text ?? (plainMessage(original.text) || original.attachments?.[0]?.originalName || "Вложение") }
                 : { id: replyTarget.id, available: false };
             })() : null}
             onCancelReply={() => setReplyTarget(null)}
@@ -2398,12 +2426,13 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                     tabIndex={selectionMode ? 0 : undefined}
                     onClick={selectionMode ? toggleSelection : undefined}
                     onContextMenu={selectedMessageIds !== null || localSend === "queued" ? undefined : (event) => {
-                      if ((event.target as HTMLElement).closest("a")) return;
+                      const target = event.target as HTMLElement;
+                      if (target.closest("a") || (target.closest(".message-text") && window.matchMedia("(hover: none), (any-pointer: coarse)").matches)) return;
                       event.preventDefault();
                       openMessageMenu(message.id, event.currentTarget.querySelector(".message-bubble") as HTMLElement);
                     }}
                     onPointerDown={selectedMessageIds !== null || localSend === "queued" ? undefined : (event) => {
-                      if (event.pointerType === "mouse" || (event.target as HTMLElement).closest("button, a")) return;
+                      if (event.pointerType === "mouse" || (event.target as HTMLElement).closest("button, a, .message-text")) return;
                       const bubble = event.currentTarget.querySelector(".message-bubble") as HTMLElement;
                       cancelLongPress();
                       longPressRef.current = {
@@ -2439,13 +2468,17 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                       ><Glyph name={localSend ? "more" : "smile"} /></button> : null}
                       {selectionMode ? <span className="message-selection-mark"><Glyph name="select" /></span> : null}
                       {showSender && <span className="message-sender">{message.senderName}</span>}
-                      {message.replyToId ? <button type="button" className="message-reply" disabled={selectionMode || !message.reply?.available}
-                        aria-label={message.reply?.available ? "Перейти к исходному сообщению" : "Исходное сообщение недоступно"}
-                        onClick={() => setPendingNotification({ messageId: message.replyToId!, accountId: user.id, chat: selectedEntry.ref, nonce: ++notificationNonce.current })}>
-                        {message.reply?.available ? <><strong>{message.reply.senderName}</strong><span><EmojiText text={message.reply.text || "Вложение"} /></span></> : <span>Сообщение удалено или недоступно</span>}
-                      </button> : null}
+                      {message.replyToId && <ReplyPreview reply={message.reply} disabled={selectionMode} onOpen={() => {
+                        const id = message.replyToId!;
+                        const quote = message.reply?.quoteStart !== undefined && message.reply.text
+                          ? { id, text: message.reply.text, quoteStart: message.reply.quoteStart } : undefined;
+                        const nonce = ++notificationNonce.current;
+                        if (conversation.some(item => item.id === id)) {
+                          setFocusedNotification({ chat: chatKey(selectedEntry.ref), id, nonce, quote });
+                        } else setPendingNotification({ messageId: id, accountId: user.id, chat: selectedEntry.ref, nonce, quote });
+                      }} />}
                       {localSend ? message.attachments?.map(file => <div className="message-pending-file" key={file.id}>{file.originalName}</div>) : message.attachments?.map((file) => <AttachmentCard userId={user.id} key={file.id} file={file} request={request} disabled={selectionMode} meta={file.id === imageMetaId ? messageMeta : undefined} />)}
-                      {message.text || !imageMetaId ? <p><MessageText text={message.text} disabled={selectionMode} />{plainText && !imageMetaId ? messageMeta : null}</p> : null}
+                      {message.text || !imageMetaId ? <p data-quotable={!localSend && !selectionMode ? "" : undefined}><MessageText text={message.text} disabled={selectionMode} />{plainText && !imageMetaId ? messageMeta : null}</p> : null}
                       {direct ? <QuestionOptions message={direct} outgoing={outgoing} selectionMode={selectionMode} onAnswer={answer} /> : null}
                       {!plainText && !imageMetaId ? <footer>{metadata}</footer> : null}
                       {reactionsByEmoji ? <div className="message-reactions" aria-label="Реакции на сообщение">
@@ -2475,6 +2508,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
             </div>
             <MessageDatePinning streamRef={messageStreamRef} scope={chatKey(selectedEntry.ref)} />
             </div>
+            {!messageMenu && selectedMessageIds === null && <QuoteAction key={chatKey(selectedEntry.ref)} stream={messageStreamRef} onQuote={quote => startReply(quote.id, quote)} />}
             {messageMenu && menuMessage ? (() => {
               const target = menuMessage;
               if (target.localState && target.queuedAt !== undefined) return target.localState === "failed" ? (
@@ -2528,13 +2562,11 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                     </li>;
                   })}
                 </ul>}
-                <button type="button" role="menuitem" onClick={() => {
-                  setMessageMenu(null); setEditingMessage(null); setSelectedMessageIds(null);
-                  setReplyTarget({ chat: chatKey(selectedEntry.ref), id: target.id });
-                }}><Glyph name="reply" />Ответить</button>
+                {messageMenu.quote && <button type="button" role="menuitem" onClick={() => startReply(target.id, messageMenu.quote)}><QuoteIcon />Цитировать</button>}
+                <button type="button" role="menuitem" onClick={() => startReply(target.id)}><Glyph name="reply" />Ответить</button>
                 <button type="button" role="menuitem" onClick={() => {
                   setMessageMenu(null);
-                  void navigator.clipboard.writeText(target.text)
+                  void navigator.clipboard.writeText(messageMenu.quote?.text || target.text)
                     .then(() => setNotice("Текст скопирован"))
                     .catch(() => setNotice("Не удалось скопировать"));
                 }}>
@@ -2657,6 +2689,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
       />}
       <ToastStack notices={notices} onDismiss={dismissNotice} />
     </main>
+    </EmojiProvider>
   );
 }
 
@@ -2878,11 +2911,8 @@ function ConversationPanel({ children, chat, request, busy, sendCooldownSeconds,
   onCancelEdit: () => void;
 }) {
   const draft = useAttachmentDraft(chat, request);
-  const input = useRef<HTMLTextAreaElement>(null);
   const replyRef = useRef(reply);
   replyRef.current = reply;
-  useEffect(() => { if (reply?.id) input.current?.focus({ preventScroll: true }); }, [reply?.id]);
-  const selection = useRef({ start: 0, end: 0 });
   const [limits, setLimits] = useState<AttachmentLimits | null>(null);
   const submitting = useRef(false);
   const sendAttempt = useRef<{ fingerprint: string; id: string; sentAt: string } | null>(null);
@@ -2895,7 +2925,9 @@ function ConversationPanel({ children, chat, request, busy, sendCooldownSeconds,
     return () => controller.abort();
   }, [request]);
   const [text, setText] = useState("");
-  useGrowingTextarea(input, text);
+  const formatting = useComposerFormat(text, setText, Boolean(editing));
+  const focusEditor = formatting.focus;
+  useEffect(() => { if (reply?.id) focusEditor(); }, [reply?.id, reply?.quoteStart, reply?.text, focusEditor]);
   const [kind, setKind] = useState<"text" | "choice">("text");
   const [left, setLeft] = useState("Да");
   const [right, setRight] = useState("Нет");
@@ -2940,22 +2972,13 @@ function ConversationPanel({ children, chat, request, busy, sendCooldownSeconds,
     draft.select(Array.from(event.dataTransfer.files), limits, "media");
   }
 
-  function pasteFiles(event: ClipboardEvent<HTMLTextAreaElement>) {
+  function pasteFiles(event: ClipboardEvent<HTMLDivElement>) {
     if (!canAttach || !event.clipboardData) return;
     const files = clipboardFiles(event.clipboardData);
     if (!files.length) return;
     event.preventDefault();
+    event.stopPropagation();
     draft.select(files, limits, "media");
-  }
-
-  function insertEmoji(emoji: string) {
-    const { start, end } = selection.current;
-    const next = text.slice(0, start) + emoji + text.slice(end);
-    setText(next);
-    const caret = start + emoji.length;
-    selection.current = { start: caret, end: caret };
-    requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(caret, caret); });
-    return true;
   }
 
   async function submit(event: FormEvent) {
@@ -2968,7 +2991,8 @@ function ConversationPanel({ children, chat, request, busy, sendCooldownSeconds,
     }
     submitting.current = true;
     try {
-      const fingerprint = JSON.stringify({ chat, text, kind, left, right, files: draft.ids, replyToId: reply?.id });
+      const fingerprint = JSON.stringify({ chat, text, kind, left, right, files: draft.ids, replyToId: reply?.id,
+        quote: reply?.quoteStart !== undefined ? [reply.quoteStart, reply.text] : undefined });
       if (sendAttempt.current?.fingerprint !== fingerprint) sendAttempt.current = { fingerprint, id: crypto.randomUUID(), sentAt: new Date().toISOString() };
       const scope = chatKey(chat);
       const replyingTo = reply?.id;
@@ -2977,25 +3001,48 @@ function ConversationPanel({ children, chat, request, busy, sendCooldownSeconds,
       }] : []);
       await onSend({ text, kind, left, right, attachments, clientRequestId: sendAttempt.current.id, clientSentAt: sendAttempt.current.sentAt, reply: reply ?? undefined });
       if (currentChat.current === scope && replyRef.current?.id === replyingTo) onCancelReply();
-      if (currentChat.current === scope) { setText(""); setKind("text"); selection.current = { start: 0, end: 0 }; draft.clearSent(); sendAttempt.current = null; }
+      if (currentChat.current === scope) { formatting.close(); setText(""); setKind("text"); draft.clearSent(); sendAttempt.current = null; }
     } catch { /* The parent displays the local storage error. */ }
     finally { submitting.current = false; }
   }
   const composer = <form className="composer" onSubmit={submit}>
     {!editing && reply ? <div className="editing-banner reply-banner">
-      <Glyph name="reply" /><div className="editing-copy"><strong>Ответ{reply.available ? ` · ${reply.senderName}` : ""}</strong><small>{reply.available ? reply.text : "Сообщение удалено или недоступно"}</small></div>
+      {reply.quoteStart !== undefined ? <QuoteIcon /> : <Glyph name="reply" />}
+      <div className="editing-copy">
+        <strong><span className="reply-label">{reply.quoteStart !== undefined ? "Цитата" : "Ответ"}{reply.available && " · "}</span>{reply.senderName}</strong>
+        <small>{reply.available ? <EmojiText text={reply.text ?? ""} /> : "Сообщение удалено или недоступно"}</small>
+      </div>
       <button type="button" className="small-icon-button" onClick={onCancelReply} aria-label="Отменить ответ"><Glyph name="close" /></button>
     </div> : null}
     {editing ? (
       <div className="editing-banner">
         <Glyph name="edit" />
-        <div className="editing-copy"><strong>Изменение сообщения</strong><small>{editing.text}</small></div>
+        <div className="editing-copy"><strong>Изменение сообщения</strong></div>
         <button type="button" className="small-icon-button" onClick={onCancelEdit} aria-label="Отменить изменение" data-tooltip="Отменить"><Glyph name="close" /></button>
       </div>
     ) : kind === "choice" ? (
       <div className="composer-poll-heading"><strong>Опрос</strong><span>Два варианта ответа</span><button type="button" className="small-icon-button" aria-label="Отменить опрос" onClick={() => setKind("text")}><Glyph name="close" /></button></div>
     ) : null}
-    <div className="composer-line"><ComposerTools key={`${chatKey(chat)}:${Boolean(editing)}`} limits={limits} fileCount={draft.files.length} disabled={busy} editing={Boolean(editing)} allowChoice={allowChoice} onFiles={(files, mode) => { if (limits) draft.select(files, limits, mode); }} onPoll={() => { setKind("choice"); input.current?.focus(); }} onEmoji={insertEmoji} /><textarea ref={input} aria-label="Сообщение" rows={1} onSelect={(event) => { selection.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd }; }} onPaste={pasteFiles} required={Boolean(editing) || !draft.ids.length} value={text} onChange={(event) => { setText(event.target.value); selection.current = { start: event.target.selectionStart, end: event.target.selectionEnd }; }} onKeyDown={(event) => { if (event.key === "Escape" && !editing && reply) { event.preventDefault(); onCancelReply(); return; } if (event.key === "Escape" && editing) { event.preventDefault(); onCancelEdit(); return; } if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder={editing ? "Новый текст сообщения…" : kind === "choice" ? "Задайте вопрос…" : "Сообщение…"} /><button className={`send-button ${cooling ? "cooldown" : ""}`} disabled={busy || cooling || (!editing && draft.blocked) || (!text.trim() && (Boolean(editing) || !draft.ids.length))} aria-label={editing ? "Сохранить изменение" : cooling ? `Отправка будет доступна через ${sendCooldownSeconds} с` : "Отправить"} data-tooltip={editing ? "Сохранить" : cooling ? "Слишком быстро" : "Отправить"}>{editing ? <Glyph name="select" /> : cooling ? <span className="send-countdown" aria-hidden="true">{sendCooldownSeconds}</span> : <Glyph name="send" />}</button></div>
+    {formatting.panel}
+    <div className="composer-line">
+      <ComposerTools key={`${chatKey(chat)}:${Boolean(editing)}`} limits={limits} fileCount={draft.files.length} disabled={busy} editing={Boolean(editing)} allowChoice={allowChoice} onFiles={(files, mode) => { if (limits) draft.select(files, limits, mode); }} onPoll={() => { setKind("choice"); focusEditor(); }} onEmoji={formatting.insertEmoji} />
+      {formatting.toggle}
+      <div ref={formatting.host} className="message-editor" data-empty={!text} onPasteCapture={pasteFiles} onKeyDownCapture={event => {
+        if (event.nativeEvent.isComposing) return;
+        formatting.shortcut(event);
+        if (event.defaultPrevented) { event.stopPropagation(); return; }
+        if (event.key === "Escape" && (editing || reply)) {
+          event.preventDefault();
+          if (editing) onCancelEdit(); else onCancelReply();
+        }
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.closest("form")?.requestSubmit();
+        }
+      }} data-placeholder={editing ? "Новый текст сообщения…" : kind === "choice" ? "Задайте вопрос…" : "Сообщение…"} />
+      <button className={`send-button ${cooling ? "cooldown" : ""}`} disabled={busy || cooling || (!editing && draft.blocked) || (!text.trim() && (Boolean(editing) || !draft.ids.length))} aria-label={editing ? "Сохранить изменение" : cooling ? `Отправка будет доступна через ${sendCooldownSeconds} с` : "Отправить"} data-tooltip={editing ? "Сохранить" : cooling ? "Слишком быстро" : "Отправить"}>{editing ? <Glyph name="select" /> : cooling ? <span className="send-countdown" aria-hidden="true">{sendCooldownSeconds}</span> : <Glyph name="send" />}</button>
+    </div>
     {!editing ? <AttachmentDrafts draft={draft} disabled={busy} /> : null}
     {!editing && kind === "choice" && <div className="option-fields"><label><span>Вариант 1 <small>{Array.from(left).length}/{LIMITS.option}</small></span><input required value={left} maxLength={LIMITS.option} onChange={(event) => setLeft(event.target.value)} /></label><label><span>Вариант 2 <small>{Array.from(right).length}/{LIMITS.option}</small></span><input required value={right} maxLength={LIMITS.option} onChange={(event) => setRight(event.target.value)} /></label></div>}
   </form>;
@@ -3624,6 +3671,7 @@ function SettingsDialog({
               </button>
             ))}
           </div>
+          <EmojiStylePicker />
         </div> : null}
 
         {view === "profile" ? <div className="settings-section capability-section">
@@ -3710,7 +3758,7 @@ function SettingsDialog({
           ) : null}
         </div> : null}
         <ApiChannelSelector userId={user.id} autoCheck hidden={view !== "profile"} />
-        {view === "profile" ? <p className="emoji-credit">Эмодзи: <a href="/emoji/twemoji-17.0.3/NOTICE.txt" target="_blank" rel="noreferrer">Twemoji</a> · <a href="/emoji/twemoji-17.0.3/LICENSE-GRAPHICS.txt" target="_blank" rel="noreferrer">CC BY 4.0</a></p> : null}
+        {view === "profile" ? <p className="emoji-credit">Эмодзи © <a href="/emoji/NOTICE.txt" target="_blank" rel="noreferrer">Apple и Microsoft</a> · <a href="/emoji/twemoji-17.0.3/NOTICE.txt" target="_blank" rel="noreferrer">Twemoji</a> · <a href="/emoji/twemoji-17.0.3/LICENSE-GRAPHICS.txt" target="_blank" rel="noreferrer">CC BY 4.0</a></p> : null}
       </section>
     </div>
   );
