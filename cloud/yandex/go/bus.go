@@ -99,6 +99,35 @@ func publishFrames(ctx context.Context, config M, address string, frames []M) {
 	}
 }
 func (sv *Service) flushBus(ctx context.Context) M {
+	return sv.flushBusWith(ctx, publishTargetFrames)
+}
+
+// Each destination owns its cursor and sends batches in order. Join all
+// workers before reporting any error or releasing the process-wide bus lock.
+func parallelTargets(targets A, send func(int, M)) {
+	var wg sync.WaitGroup
+	errs := make([]error, len(targets))
+	for i, value := range targets {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[i] = caught(func() any {
+				send(i, m(value))
+				return nil
+			})
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			panic(err)
+		}
+	}
+}
+
+type framePublisher func(context.Context, M, M, []M)
+
+func (sv *Service) flushBusWith(ctx context.Context, publish framePublisher) M {
 	config := sv.busConfig()
 	if config == nil {
 		return M{"enabled": false}
@@ -106,31 +135,21 @@ func (sv *Service) flushBus(ctx context.Context) M {
 	busMu.Lock()
 	defer busMu.Unlock()
 	targets := list(config, "targets")
+	counts := make([]int, len(targets))
+	more := make([]bool, len(targets))
+	parallelTargets(targets, func(i int, target M) {
+		counts[i], more[i] = sv.flushJournalToTarget(ctx, config, target, len(targets) == 1, publish)
+	})
 	published, hasMore := 0, false
-	var publishError error
-	for _, value := range targets {
-		target := m(value)
-		result, err := caught(func() any {
-			count, more := sv.flushJournalToTarget(ctx, config, target, len(targets) == 1, publishTargetFrames)
-			return M{"count": count, "more": more}
-		})
-		if err != nil {
-			// Try the other recipient even while one is unreachable. The failed
-			// recipient keeps its own cursor and will retry the same events.
-			publishError = err
-			continue
-		}
-		published += int(n(m(result)["count"]))
-		hasMore = hasMore || b(m(result), "more")
+	for i, count := range counts {
+		published += count
+		hasMore = hasMore || more[i]
 	}
-	if publishError != nil {
-		panic(publishError)
-	}
-	count := sv.flushTelemetry(ctx, config)
+	count := sv.flushTelemetry(ctx, config, publish)
 	return M{"enabled": true, "published": published + count, "hasMore": hasMore || count == 25}
 }
 
-func (sv *Service) flushJournalToTarget(ctx context.Context, config, target M, singleTarget bool, publish func(context.Context, M, M, []M)) (int, bool) {
+func (sv *Service) flushJournalToTarget(ctx context.Context, config, target M, singleTarget bool, publish framePublisher) (int, bool) {
 	installation := s(target, "installationId")
 	cursorKey := "bus:published:" + installation
 	selection := m(sv.transaction(ctx, true, func(tx Tx) any {
@@ -179,7 +198,7 @@ func (sv *Service) flushJournalToTarget(ctx context.Context, config, target M, s
 	return len(selected), len(events) > len(selected)
 }
 
-func (sv *Service) flushTelemetry(ctx context.Context, config M) int {
+func (sv *Service) flushTelemetry(ctx context.Context, config M, publish framePublisher) int {
 	observations := a(sv.transaction(ctx, true, func(tx Tx) any {
 		out := A{}
 		for _, entry := range tx.Entries("telemetry-outbox", 25) {
@@ -190,8 +209,7 @@ func (sv *Service) flushTelemetry(ctx context.Context, config M) int {
 	if len(observations) == 0 {
 		return 0
 	}
-	for _, v := range list(config, "targets") {
-		target := m(v)
+	parallelTargets(list(config, "targets"), func(_ int, target M) {
 		frames := []M{}
 		for i := 0; i < len(observations); i += 5 {
 			events := A{}
@@ -201,9 +219,9 @@ func (sv *Service) flushTelemetry(ctx context.Context, config M) int {
 			frames = append(frames, makeFrame(sv.ID, s(target, "installationId"), "events", "telemetry:"+s(m(observations[i]), "id"), M{"events": events}))
 		}
 		for i := 0; i < len(frames); i += 10 {
-			publishTargetFrames(ctx, config, target, frames[i:min(i+10, len(frames))])
+			publish(ctx, config, target, frames[i:min(i+10, len(frames))])
 		}
-	}
+	})
 	sv.transaction(ctx, false, func(tx Tx) any { acknowledgeObservations(tx, observations); return nil })
 	return len(observations)
 }
