@@ -105,6 +105,18 @@ try{
    { id: originalId, available: false, senderName: users[0].name, text: "Quoted secret", quoteStart: 0 });
  // Real file workflow with isolated object storage double; no file bytes or
  // production credentials are used in this integration test.
+ const albumIds: string[] = [];
+ for (let index = 0; index < 10; index++) albumIds.push(await readyFile(`album-${index}.png`));
+ const albumBody = { toUserId: users[1].id, text: "", kind: "text", attachmentIds: albumIds, clientRequestId: randomUUID() };
+ const tooMany = { ...albumBody, attachmentIds: [...albumIds, randomUUID()], clientRequestId: randomUUID() };
+ await remote("POST", "/api/messages", tooMany, 0, 422);
+ await local(createMessage, tooMany, 0, undefined, "POST", 422);
+ const album = (await remote("POST", "/api/messages", albumBody, 0, 201)).message;
+ assert.equal(album.attachments.length, 10);
+ await drain();
+ assert.equal(await read(db => db.attachment.count({ where: { messageId: album.id } })), 10);
+ await local(editMessage, { text: "Album", addedAttachmentIds: [randomUUID()] }, 0, album.id, "PATCH", 422);
+ await remote("PATCH", "/api/messages/" + album.id, { text: "Album", addedAttachmentIds: [randomUUID()] }, 0, 422);
  const upload=await remote("POST","/api/attachments/uploads",{chatKind:"peer",chatId:users[1].id,name:"test.png",size:120000,thumbnailSize:12000,contentType:"image/png",clientRequestId:randomUUID()},0,201);
  const completed=await remote("POST","/api/attachments/uploads/"+upload.attachment.id+"/complete",{},0);assert.equal(completed.attachment.id,upload.attachment.id);assert.equal(completed.attachment.hasThumbnail,true);
  const fileMessage=(await remote("POST","/api/messages",{toUserId:users[1].id,text:"File",kind:"text",attachmentIds:[upload.attachment.id],clientRequestId:randomUUID()},0,201)).message;

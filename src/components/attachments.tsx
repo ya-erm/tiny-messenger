@@ -155,7 +155,7 @@ export function useAttachmentDraft(chat: { kind: "peer" | "group"; id: string },
 
 type GalleryNavigation = { index: number; count: number; select: (index: number) => void };
 
-function AttachmentViewer({ name, src, thumbnail, error, onError, onClose, navigation, children }: {
+function AttachmentViewer({ name, src, thumbnail, error, onError, onClose, navigation, actions, children }: {
   name: string;
   src: string;
   thumbnail?: string;
@@ -163,6 +163,7 @@ function AttachmentViewer({ name, src, thumbnail, error, onError, onClose, navig
   onError: () => void;
   onClose: () => void;
   navigation?: GalleryNavigation;
+  actions?: ReactNode;
   children?: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -195,6 +196,7 @@ function AttachmentViewer({ name, src, thumbnail, error, onError, onClose, navig
     onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
     <div className="attachment-viewer-bar">
       <strong data-tooltip={name} data-tooltip-overflow>{name}</strong>
+      {actions}
       <button type="button" onClick={() => dialog.current?.close()} aria-label="Закрыть предпросмотр"><X aria-hidden="true" /></button>
     </div>
     {children ?? <div className="image-viewer-stage" data-gallery={gallery ? "" : undefined}
@@ -363,13 +365,34 @@ function ReplaceButton({ file, disabled, onSelect }: { file: AttachmentInfo; dis
   </>;
 }
 
-export function AttachmentCard({ file, attachments, request, disabled, meta, userId }: {
+type AttachmentProps = {
   userId: string;
-  file: AttachmentInfo;
   attachments: AttachmentInfo[];
   request: AttachmentRequest;
   disabled: boolean;
   meta?: ReactNode;
+};
+
+export function MessageAttachments({ attachments, meta, ...props }: AttachmentProps) {
+  const photos = attachments.filter(file => file.preview === "image");
+  const album = photos.length > 1;
+  // Use pairs first, then triples, so the last row is always full.
+  const paired = photos.length === 3 ? 0 : (3 - photos.length % 3) % 3 * 2;
+  return attachments.map(file => {
+    if (!album || file.preview !== "image") {
+      return <AttachmentCard {...props} key={file.id} file={file} attachments={attachments} meta={meta} />;
+    }
+    if (file !== photos[0]) return null;
+    return <div key="album" className="attachment-album" data-count={photos.length}>
+      {photos.map((photo, index) => <AttachmentCard {...props} file={photo} key={photo.id}
+        attachments={photos} tile={index < paired ? "pair" : "third"} />)}
+    </div>;
+  });
+}
+
+function AttachmentCard({ file, attachments, request, disabled, meta, userId, tile }: AttachmentProps & {
+  file: AttachmentInfo;
+  tile?: "pair" | "third";
 }) {
   const card = useRef<HTMLDivElement>(null);
   const thumbnailRelease=useRef<(()=>void)|undefined>(undefined),imageRelease=useRef<(()=>void)|undefined>(undefined);
@@ -410,13 +433,13 @@ export function AttachmentCard({ file, attachments, request, disabled, meta, use
     }).catch(() => {});
     return () => { active = false; release?.(); };
   }, [viewing, file.id, userId, request]);
-  async function link(preview: boolean) {
-    return request<{ url: string; expiresAt: string }>(`/api/attachments/${file.id}/url?mode=${preview ? "preview" : "download"}`);
+  async function link(preview: boolean, target = file) {
+    return request<{ url: string; expiresAt: string }>(`/api/attachments/${target.id}/url?mode=${preview ? "preview" : "download"}`);
   }
   async function download() {
     setError(""); setBusy(true);
     try {
-      const { url: downloadUrl } = await link(false);
+      const { url: downloadUrl } = await link(false, viewing ?? file);
       const anchor = document.createElement("a"); anchor.href = downloadUrl; anchor.rel = "noreferrer"; anchor.referrerPolicy = "no-referrer";
       document.body.append(anchor); anchor.click(); anchor.remove();
     } catch (cause) { setError((cause as Error).message); }
@@ -461,18 +484,18 @@ export function AttachmentCard({ file, attachments, request, disabled, meta, use
     video.current?.pause();
     setUrl("");
   }
-  return <div ref={card} className={`attachment-card${file.preview === "image" ? " attachment-image-card" : ""}`} onClick={(event) => { if (!disabled) event.stopPropagation(); }} onContextMenu={(event) => event.stopPropagation()} onPointerDown={(event) => { if (!disabled) event.stopPropagation(); }}>
+  return <div ref={card} data-tile={tile} className={`attachment-card${file.preview === "image" ? " attachment-image-card" : ""}`} onClick={(event) => { if (!disabled) event.stopPropagation(); }} onContextMenu={(event) => event.stopPropagation()} onPointerDown={(event) => { if (!disabled) event.stopPropagation(); }}>
     {file.preview === "image" ? <>
-      <div className="attachment-image-header">
+      {!tile && <div className="attachment-image-header">
         <div className="attachment-image-title"><strong data-tooltip={file.originalName} data-tooltip-overflow>{file.originalName}</strong><small className="attachment-image-size">{formatFileSize(file.size)}</small>{meta}</div>
         <button type="button" className="attachment-download" disabled={disabled || busy} onClick={() => void download()} aria-label={`Скачать ${file.originalName}`} data-tooltip="Скачать">
           <Download aria-hidden="true" />
         </button>
-      </div>
+      </div>}
       <button type="button" className="attachment-thumbnail" disabled={disabled || busy} aria-label={`Открыть ${file.originalName}`} data-tooltip="Открыть изображение" onClick={() => void preview()}>
         {thumbnail ? <img src={thumbnail} alt={file.originalName} referrerPolicy="no-referrer" onError={() => setThumbnail("")} /> : <span className="attachment-image-placeholder" aria-hidden="true">▧</span>}
       </button>
-      {error ? <p className="attachment-error" role="alert">{error}</p> : null}
+      {error && !tile ? <p className="attachment-error" role="alert">{error}</p> : null}
     </> : <>
       <span className="attachment-symbol" aria-hidden="true">{file.preview === "video" ? <FileVideo size={26} /> : <FileIcon size={26} />}</span>
       <div className="attachment-copy"><strong data-tooltip={file.originalName} data-tooltip-overflow>{file.originalName}</strong><small>{formatFileSize(file.size)}</small><div className="attachment-actions">
@@ -481,6 +504,12 @@ export function AttachmentCard({ file, attachments, request, disabled, meta, use
       </div>{error ? <p className="attachment-error" role="alert">{error}</p> : null}</div>
     </>}
     {viewing ? <AttachmentViewer name={viewing.originalName} src={url} thumbnail={viewing.id === file.id ? thumbnail : slideThumbnail}
+      actions={tile && <>
+        <small className="attachment-image-size">{formatFileSize(viewing.size)}</small>
+        <button type="button" aria-label={`Скачать ${viewing.originalName}`} onClick={() => void download()}>
+          <Download aria-hidden="true" />
+        </button>
+      </>}
       error={error} onError={mediaError} onClose={close}
       navigation={{ index: photos.findIndex(item => item.id === viewing.id), count: photos.length, select: index => void preview(photos[index]) }}>
       {url && file.preview === "video" ? <video ref={video} src={url} controls playsInline preload="metadata" onError={mediaError} onLoadedMetadata={() => { if (resumeAt.current && video.current) video.current.currentTime = resumeAt.current; }} /> : null}

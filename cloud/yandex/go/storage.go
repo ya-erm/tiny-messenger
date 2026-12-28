@@ -38,6 +38,10 @@ type FileSettings struct {
 	MaxFile, MaxFiles, MaxPending, Quota, UploadTTL, DownloadTTL, UnattachedTTL int64
 }
 
+func maxFilesPerMessage() int64 {
+	return envInt("ATTACHMENTS_MAX_FILES_PER_MESSAGE", 10, 10)
+}
+
 func fileSettings() FileSettings {
 	v := FileSettings{Endpoint: env("ATTACHMENTS_S3_ENDPOINT", "https://storage.yandexcloud.net"), Region: env("ATTACHMENTS_S3_REGION", "ru-central1"), Bucket: env("ATTACHMENTS_S3_BUCKET", ""), AccessKey: env("ATTACHMENTS_S3_ACCESS_KEY_ID", ""), Secret: env("ATTACHMENTS_S3_SECRET_ACCESS_KEY", ""), Prefix: env("ATTACHMENTS_S3_PREFIX", "")}
 	v.PreviousBucket = os.Getenv("ATTACHMENTS_S3_PREVIOUS_BUCKET")
@@ -53,8 +57,8 @@ func fileSettings() FileSettings {
 		panicError("Attachments require a separate bucket")
 	}
 	v.MaxFile = envInt("ATTACHMENTS_MAX_FILE_BYTES", 50*1024*1024, 5*1024*1024*1024)
-	v.MaxFiles = envInt("ATTACHMENTS_MAX_FILES_PER_MESSAGE", 4, 10)
-	v.MaxPending = envInt("ATTACHMENTS_MAX_PENDING", 4, 20)
+	v.MaxFiles = maxFilesPerMessage()
+	v.MaxPending = envInt("ATTACHMENTS_MAX_PENDING", 10, 20)
 	v.Quota = envInt("ATTACHMENTS_USER_QUOTA_BYTES", 1024*1024*1024, 9007199254740991)
 	v.UploadTTL = envInt("ATTACHMENTS_UPLOAD_TTL_SECONDS", 600, 1800)
 	v.DownloadTTL = envInt("ATTACHMENTS_DOWNLOAD_TTL_SECONDS", 3600, 86400)

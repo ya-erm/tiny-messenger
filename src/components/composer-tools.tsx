@@ -85,7 +85,7 @@ export function ComposerTools({ limits, fileCount, disabled, editing, allowChoic
       <button type="button" role="menuitem" disabled={filesDisabled} onClick={() => choose("media")}><Images aria-hidden="true" /><span>Фото или видео<small>Автоматическое сжатие фото</small></span></button>
       <button type="button" role="menuitem" disabled={filesDisabled} onClick={() => choose("file")}><FileIcon aria-hidden="true" /><span>Файл<small>Оригинал без сжатия</small></span></button>
       {!editing ? <button type="button" role="menuitem" disabled={disabled || !allowChoice} onClick={() => { setOpen(null); onPoll(); }}><ChartColumn aria-hidden="true" /><span>Опрос<small>{allowChoice ? "Два варианта ответа" : "Доступен в личном чате"}</small></span></button> : null}
-      <small className="composer-file-limit">{limits?.enabled ? `До ${formatFileSize(limits.maxFileBytes)} · ${limits.maxFilesPerMessage} файла` : "Прикрепление файлов недоступно"}</small>
+      <small className="composer-file-limit">{limits?.enabled ? `До ${formatFileSize(limits.maxFileBytes)} · до ${limits.maxFilesPerMessage} ${limits.maxFilesPerMessage === 1 ? "файла" : "файлов"}` : "Прикрепление файлов недоступно"}</small>
     </div> : null}
     {open === "emoji" ? <div id={popupId} className="composer-popover composer-emoji" style={{ maxHeight: popupHeight }} role="dialog" aria-label="Выбрать смайлик"><ReactionPicker mode="insert" disabled={disabled} onSelect={(emoji) => { if (onEmoji(emoji)) setOpen(null); }} /></div> : null}
     {limits?.enabled ? <>

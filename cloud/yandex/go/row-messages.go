@@ -57,7 +57,7 @@ func (r *Rows) editFiles(message, body M, grouped bool) {
 		add(id, nil)
 	}
 	count := len(current) - len(changes) + len(uploads)
-	if count > 4 && count > len(current) {
+	if int64(count) > maxFilesPerMessage() && count > len(current) {
 		fail(422, "invalid_attachments", "Превышен лимит вложений")
 	}
 	if count == 0 && strings.TrimSpace(s(body, "text")) == "" {
@@ -88,7 +88,7 @@ func (sv *Service) createMessage(ctx context.Context, actor, body M, grouped boo
 		recipient = s(body, "groupId")
 	}
 	files := list(body, "attachmentIds")
-	if !validUUID(recipient) || !contains([]string{"text", "choice"}, kind) || truth(body["attachmentIds"]) && !isArray(body["attachmentIds"]) || len(files) > 4 || text == "" && len(files) == 0 || utf16len(text) > 16384 || truth(body["replyToId"]) && !validUUID(body["replyToId"]) {
+	if !validUUID(recipient) || !contains([]string{"text", "choice"}, kind) || truth(body["attachmentIds"]) && !isArray(body["attachmentIds"]) || int64(len(files)) > maxFilesPerMessage() || text == "" && len(files) == 0 || utf16len(text) > 16384 || truth(body["replyToId"]) && !validUUID(body["replyToId"]) {
 		fail(422, "invalid_message", "Некорректное сообщение")
 	}
 	for _, id := range files {

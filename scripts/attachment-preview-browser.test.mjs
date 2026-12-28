@@ -15,10 +15,12 @@ const file = { id: crypto.randomUUID(), originalName: "photo.png", size: full.le
 const second = { ...file, id: crypto.randomUUID(), originalName: "next.png", size: picture.length };
 const third = { ...file, id: crypto.randomUUID(), originalName: "last.png", size: small.length, hasThumbnail: false };
 const doc = { id: crypto.randomUUID(), originalName: "note.txt", contentType: "text/plain", size: 4, preview: null };
+const reply = { id: crypto.randomUUID(), available: true, senderName: peer.name,
+  text: "Можешь показать общий вид детали и отдельно сфотографировать крепления крупным планом?" };
 const snapshot = {
   user, contacts: [{ userId: peer.id, user: peer, createdAt: now, updatedAt: now }],
   messages: [{ id: crypto.randomUUID(), fromUserId: user.id, toUserId: peer.id, senderName: user.name,
-    kind: "text", sentAt: now, text: "", status: "read", reactions: [], attachments: [file, doc, second, third] }],
+    kind: "text", sentAt: now, text: "", replyToId: reply.id, reply, status: "read", reactions: [], attachments: [file, doc, second, third] }],
   groups: [], groupMessages: [], readStates: [], deletedMessageIds: [], hiddenPeerIds: [], syncedAt: now,
 };
 
@@ -55,7 +57,8 @@ try {
       if (path === "/api/sync") return ok({ ...snapshot, messages: [message] });
       if (path === "/api/push") return ok({ configured: false, subscriptionCount: 0 });
       if (path === "/api/rtc/config") return ok({ iceServers: [] });
-      if (path === "/api/attachments/config") return ok({ limits: { enabled: true, maxFilesPerMessage: 4, maxFileBytes: 52428800 } });
+      if (path === "/api/attachments/config") return ok({ limits: { enabled: true, maxFilesPerMessage: 10, maxFileBytes: 52428800 } });
+      if (uploads.some(item => path === "/api/attachments/" + item.clientRequestId + "/url")) return ok({ url: origin + "/fixture/thumbnail" });
       if (path === "/api/attachments/" + file.id + "/url") return ok({ url: origin + "/fixture/" + url.searchParams.get("mode") });
       if (path === "/api/attachments/" + second.id + "/url") return ok({ url: origin + (url.searchParams.get("mode") === "thumbnail" ? "/fixture/thumbnail" : "/fixture/second") });
       if (path === "/api/attachments/" + third.id + "/url") return ok({ url: origin + "/fixture/thumbnail" });
@@ -114,6 +117,25 @@ try {
       await dialog.waitFor({ state: "detached" });
     };
     const sentPhotos = page.locator(".attachment-card .attachment-thumbnail");
+    const checkPhotoWidth = async count => {
+      await sentPhotos.nth(count - 1).waitFor({ state: "attached" });
+      const bubble = await page.locator(".message-bubble").boundingBox();
+      const tiles = await sentPhotos.evaluateAll(photos => photos.map(photo => photo.getBoundingClientRect().toJSON()));
+      assert.equal(tiles.length, count);
+      if (!mobile) {
+        const row = await page.locator(".message-row").boundingBox();
+        assert.ok(Math.abs(bubble.width - Math.min(count === 1 ? 390 : 520, row.width * .76)) < 1);
+      }
+      assert.ok(bubble.x >= 0 && bubble.x + bubble.width <= viewport.width);
+      for (const tile of tiles) {
+        const row = tiles.filter(other => other.top <= tile.top && other.bottom > tile.top);
+        assert.ok(Math.abs(row[0].left - bubble.x - 15) < 1);
+        assert.ok(Math.abs(row.at(-1).right - bubble.x - bubble.width + 15) < 1);
+        assert.ok(tile.height > 60);
+        for (let i = 1; i < row.length; i++) assert.ok(Math.abs(row[i].left - row[i - 1].right - 3) < 1);
+      }
+    };
+    await checkPhotoWidth(3);
     const prev = dialog.getByRole("button", { name: "Предыдущее фото" });
     const next = dialog.getByRole("button", { name: "Следующее фото" });
     const checkSlide = async (name, position) => {
@@ -149,6 +171,7 @@ try {
     if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: process.env.SCREENSHOT_DIR + "/loading-" + viewport.width + ".png" });
     await page.keyboard.press("ArrowRight");
     await checkSlide("next.png", "2 из 3");
+    await dialog.getByRole("button", { name: "Скачать next.png" }).waitFor();
     preview.resolve();
     await page.keyboard.press("ArrowLeft");
     await checkSlide("photo.png", "1 из 3");
@@ -319,7 +342,7 @@ try {
     assert.equal(await ready.count(), 2);
     await save.click();
     await page.locator(".message-row").getByText("correct.txt").waitFor();
-    await page.locator(".message-row").getByText("correct.png").waitFor();
+    await page.getByRole("button", { name: "Открыть correct.png" }).waitFor();
     assert.equal(await page.locator(".message-row").count(), 1);
     assert.equal(await editor.innerText(), "Черновик");
     assert.deepEqual(patches[0], { text: "", attachmentReplacements: { [file.id]: newPicture, [doc.id]: newDocument }, addedAttachmentIds: [] });
@@ -328,7 +351,7 @@ try {
     await edit();
     const attach = page.getByRole("button", { name: "Прикрепить", exact: true });
     await attach.click();
-    assert.equal(await page.getByRole("menuitem", { name: /Фото или видео/ }).isDisabled(), true);
+    assert.equal(await page.getByRole("menuitem", { name: /Фото или видео/ }).isDisabled(), false);
     assert.equal(await page.getByRole("menuitem", { name: /Опрос/ }).count(), 0);
     await attach.click();
     const remove = name => page.getByRole("button", { name: "Убрать " + name, exact: true }).click();
@@ -351,8 +374,35 @@ try {
     await ready.nth(1).waitFor();
     await save.click();
     await page.locator(".message-row").getByText("new.png").waitFor();
+    await checkPhotoWidth(1);
     assert.equal(message.text, "");
     assert.deepEqual(message.attachments.map(item => item.originalName), ["new.png", "correct.txt"]);
+    await edit();
+    await editor.fill("На первом фото показан общий вид детали, а на втором можно рассмотреть крепления крупным планом.");
+    await attach.click();
+    const photoPicker = page.waitForEvent("filechooser");
+    await page.getByRole("menuitem", { name: /Файл/ }).click();
+    await (await photoPicker).setFiles({ name: "detail.png", mimeType: "image/png", buffer: small });
+    await ready.waitFor();
+    await save.click();
+    await checkPhotoWidth(2);
+    await edit();
+    for (const name of ["new.png", "detail.png", "correct.txt"]) await remove(name);
+    await attach.click();
+    const albumPicker = page.waitForEvent("filechooser");
+    await page.getByRole("menuitem", { name: /Файл/ }).click();
+    await (await albumPicker).setFiles(Array.from({ length: 10 }, (_, i) => ({
+      name: `album-${i + 1}.png`, mimeType: "image/png", buffer: small,
+    })));
+    await ready.nth(9).waitFor();
+    await attach.click();
+    assert.equal(await page.getByRole("menuitem", { name: /Фото или видео/ }).isDisabled(), true);
+    await attach.click();
+    await save.click();
+    await checkPhotoWidth(10);
+    await sentPhotos.last().click();
+    await checkSlide("album-10.png", "10 из 10");
+    await close();
     assert.equal(await page.locator(".message-row").count(), 1);
     assert.equal(sent, 0);
     assert.deepEqual(errors, []);

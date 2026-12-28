@@ -4,6 +4,7 @@ import { ROW_TABLES, effectiveRowData, rowBucket, rowKey, rowIdentity, parseRowO
 import { appendReplication } from "./replication.mjs";
 import { HttpError } from "./errors.mjs";
 import { attachmentPreview } from "../shared/attachment-types.mjs";
+import { maxFilesPerMessage } from "../shared/attachment-config.mjs";
 import { planAttachmentEdit } from "../shared/attachment-edit.mjs";
 const uuid = (value) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
 const clean = (value) => typeof value === "string" ? value.trim() : "";
@@ -11,6 +12,7 @@ const hash = (value) => createHash("sha256").update(JSON.stringify(value)).diges
 const full = (table, data) => Object.fromEntries(ROW_TABLES[table].fields.map((key) => [key, data[key] ?? null]));
 const publicUser = ({ id, name, nickname, avatarUrl, avatarBackground, createdAt }) => ({ id, name, ...(nickname ? { nickname } : {}), ...(avatarUrl ? { avatarUrl } : {}), ...(avatarBackground ? { avatarBackground } : {}), createdAt });
 export function createRowService(baseDatabase, native, installationId) {
+  const maxFiles = maxFilesPerMessage();
   const caches = new WeakMap(), effects = new WeakMap();
   function cache(tx) { let value = caches.get(tx); if (!value) { value = { groups: new Map(), messages: new Map(), receipts: new Map(), marks: new Map() }; caches.set(tx, value); } return value; }
   const database = { transaction: (callback, options) => baseDatabase.transaction(async (tx) => {
@@ -55,7 +57,7 @@ export function createRowService(baseDatabase, native, installationId) {
   }
   async function editFiles(tx, actor, message, grouped, body) {
     const current = await messageFiles(tx, message.id, grouped);
-    const { detached, uploads, replacedBy } = planAttachmentEdit(body, current, 4);
+    const { detached, uploads, replacedBy } = planAttachmentEdit(body, current, maxFiles);
     const field = grouped ? "groupMessageId" : "messageId";
     for (const id of uploads) await readyFile(tx, id, actor, grouped, grouped ? message.groupId : message.toUserId);
     for (const id of uploads) {
@@ -283,7 +285,7 @@ export function createRowService(baseDatabase, native, installationId) {
       const table = grouped ? "GroupMessage" : "Message", text = clean(body.text), kind = grouped ? "text" : body.kind || "text";
       const recipient = grouped ? body.groupId : body.toUserId;
       const files = body.attachmentIds || [];
-      if (!uuid(recipient) || !["text", "choice"].includes(kind) || !Array.isArray(files) || files.length > 4 || files.some((id) => !uuid(id))
+      if (!uuid(recipient) || !["text", "choice"].includes(kind) || !Array.isArray(files) || files.length > maxFiles || files.some((id) => !uuid(id))
         || (!text && !files.length) || text.length > 16384 || body.replyToId && !uuid(body.replyToId)) throw new HttpError(422, "invalid_message", "Некорректное сообщение");
       const options = kind === "choice" ? body.options : undefined;
       if (options && (!Array.isArray(options) || options.length !== 2 || options.some((item) => !/^[A-Za-z0-9._~-]{1,64}$/.test(item.id) || !clean(item.label) || Array.from(item.label).length > 8)

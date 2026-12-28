@@ -29,7 +29,7 @@ import { Emoji, EmojiProvider, EmojiStylePicker, EmojiText } from "@/components/
 import { MessageText } from "@/components/message-text";
 import { QuoteAction, QuoteIcon, ReplyPreview, selectedQuote, type SelectionQuote } from "@/components/message-quote";
 import { plainMessage } from "@/lib/message-format";
-import { AttachmentCard, AttachmentDrafts, useAttachmentDraft, type AttachmentRequest } from "@/components/attachments";
+import { MessageAttachments, AttachmentDrafts, useAttachmentDraft, type AttachmentRequest } from "@/components/attachments";
 import { attachmentPreview, type AttachmentInfo, type AttachmentLimits } from "@/lib/attachment-types";
 import { ComposerTools } from "@/components/composer-tools";
 import { useComposerFormat } from "@/components/composer-format";
@@ -2476,7 +2476,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                 if (isAnswer) return direct && selectedPeer ? <AnswerBubble key={`${message.id}:answer`} message={direct} currentUserId={user.id} currentUserName={user.name} peerName={selectedPeer.name} selectionMode={selectionMode} selected={selected} onToggle={toggleSelection} /> : null;
                 const plainText = !direct || direct.kind === "text";
                 const reactionsByEmoji = reactionGroups.get(message.id);
-                const imageMetaId = localSend ? undefined : message.attachments?.find((file) => file.preview === "image")?.id;
+                const singleImage = !localSend && message.attachments?.filter(file => file.preview === "image").length === 1;
                 const status = outgoing && (localSend
                   ? <MessageSendStatus state={localSend} queuedAt={message.queuedAt!} onRetry={() => handleFailedSend(message.id, "retry")} />
                   : message.localState ? <span className="message-local-state">{message.localState === "failed" ? "Не отправлено" : "В очереди"}</span>
@@ -2542,10 +2542,12 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                           setFocusedNotification({ chat: chatKey(selectedEntry.ref), id, nonce, quote });
                         } else setPendingNotification({ messageId: id, accountId: user.id, chat: selectedEntry.ref, nonce, quote });
                       }} />}
-                      {localSend ? message.attachments?.map(file => <div className="message-pending-file" key={file.id}>{file.originalName}</div>) : message.attachments?.map((file, _, attachments) => <AttachmentCard userId={user.id} key={file.id} file={file} attachments={attachments} request={request} disabled={selectionMode} meta={file.id === imageMetaId ? messageMeta : undefined} />)}
-                      {message.text || !imageMetaId ? <p data-quotable={!localSend && !selectionMode ? "" : undefined}><MessageText text={message.text} disabled={selectionMode} />{plainText && !imageMetaId ? messageMeta : null}</p> : null}
+                      {localSend ? message.attachments?.map(file => <div className="message-pending-file" key={file.id}>{file.originalName}</div>) : message.attachments?.length ? (
+                        <MessageAttachments userId={user.id} attachments={message.attachments} request={request} disabled={selectionMode} meta={messageMeta} />
+                      ) : null}
+                      {message.text || !singleImage ? <p data-quotable={!localSend && !selectionMode ? "" : undefined}><MessageText text={message.text} disabled={selectionMode} />{plainText && !singleImage ? messageMeta : null}</p> : null}
                       {direct ? <QuestionOptions message={direct} outgoing={outgoing} selectionMode={selectionMode} onAnswer={answer} /> : null}
-                      {!plainText && !imageMetaId ? <footer>{metadata}</footer> : null}
+                      {!plainText && !singleImage ? <footer>{metadata}</footer> : null}
                       {reactionsByEmoji ? <div className="message-reactions" aria-label="Реакции на сообщение">
                         {[...reactionsByEmoji].map(([emoji, authors]) => {
                           const label = reactionLabel(emoji);

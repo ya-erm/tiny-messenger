@@ -138,4 +138,25 @@ func TestFilesLifecycleAccessAndThumbnail(t *testing.T) {
 	if view := sv.message(ctx, peer, textID); view["text"] != "Текст" || len(list(view, "attachments")) != 0 {
 		t.Fatal("file was not removed", view)
 	}
+
+	// Completed uploads occupy pending slots until the entire album is sent.
+	albumID, ids := uuid(), A{}
+	for i := 0; i < 10; i++ {
+		next := uuid()
+		body["clientRequestId"] = next
+		sv.createFile(ctx, actor, body)
+		files.objects[settings.objectKey("staging", next)] = M{"ContentLength": 42, "ContentType": "image/png", "ETag": "\"source\"", "Metadata": M{"upload-id": next}}
+		sv.completeFile(ctx, actor, next)
+		ids = append(ids, next)
+	}
+	sv.createMessage(ctx, actor, M{"toUserId": peer["id"], "text": "", "attachmentIds": ids, "clientRequestId": albumID}, false)
+	if view := sv.message(ctx, peer, albumID); len(list(view, "attachments")) != 10 {
+		t.Fatal("incomplete album", view)
+	}
+	_, err = caught(func() any {
+		return sv.modifyMessage(ctx, actor, albumID, M{"text": "", "addedAttachmentIds": A{uuid()}}, "edit", false, nil)
+	})
+	if he, ok := err.(*HTTPError); !ok || he.Status != 422 {
+		t.Fatal("expected attachment limit before upload lookup", err)
+	}
 }

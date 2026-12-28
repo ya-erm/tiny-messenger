@@ -7,6 +7,10 @@ function integer(name: string, fallback: number, maximum = Number.MAX_SAFE_INTEG
   return value;
 }
 
+export function maxFilesPerMessage() {
+  return integer("ATTACHMENTS_MAX_FILES_PER_MESSAGE", 10, 10);
+}
+
 export function attachmentSettings() {
   const endpoint = process.env.ATTACHMENTS_S3_ENDPOINT || "https://storage.yandexcloud.net";
   const region = process.env.ATTACHMENTS_S3_REGION || "ru-central1";
@@ -24,8 +28,8 @@ export function attachmentSettings() {
     endpoint, region, bucket, previousBucket: previousBucket !== bucket ? previousBucket : "", credentials: { accessKeyId, secretAccessKey }, prefix,
     enabled,
     maxFileBytes: integer("ATTACHMENTS_MAX_FILE_BYTES", 50 * 1024 * 1024, 5 * 1024 ** 3),
-    maxFilesPerMessage: integer("ATTACHMENTS_MAX_FILES_PER_MESSAGE", 4, 10),
-    maxPending: integer("ATTACHMENTS_MAX_PENDING", 4, 20),
+    maxFilesPerMessage: maxFilesPerMessage(),
+    maxPending: integer("ATTACHMENTS_MAX_PENDING", 10, 20),
     userQuotaBytes: integer("ATTACHMENTS_USER_QUOTA_BYTES", 1024 ** 3),
     uploadTTL: integer("ATTACHMENTS_UPLOAD_TTL_SECONDS", 600, 1800),
     downloadTTL: integer("ATTACHMENTS_DOWNLOAD_TTL_SECONDS", 3600, 86400),
