@@ -15,7 +15,7 @@ function verify(prefix:string,token:unknown,key:string):any{
  if(value.v!==1||!Number.isSafeInteger(value.exp)||value.exp<=now())throw new ApiError(401,"invalid_token","Срок подтверждения входа истёк");return value;
 }
 const WEB_SESSION_TTL_SECONDS = 365 * 86400;
-export function makeWebSession(user:{id:string;tokenHash:string},config:YandexConfig){const iat=now();return sign("tmw_",{v:1,userId:user.id,generation:webGeneration(user.tokenHash),iat,exp:iat+WEB_SESSION_TTL_SECONDS,id:randomUUID()},config.sessionKey);}
+export function makeWebSession(user:{id:string;tokenHash:string},config:Pick<YandexConfig,"sessionKey">){const iat=now();return sign("tmw_",{v:1,userId:user.id,generation:webGeneration(user.tokenHash),iat,exp:iat+WEB_SESSION_TTL_SECONDS,id:randomUUID()},config.sessionKey);}
 export function webSessionClaims(token:unknown,config:YandexConfig){const value=verify("tmw_",token,config.sessionKey);if(typeof value.userId!=="string"||!/^[a-f0-9]{64}$/.test(value.generation)||!Number.isSafeInteger(value.iat)||value.exp<=value.iat||value.exp-value.iat>WEB_SESSION_TTL_SECONDS||value.iat>now()+60)throw new ApiError(401,"invalid_token","Недействительная сессия");return value as {userId:string;generation:string;exp:number};}
 export function makeYandexFlow(config:YandexConfig,body:any,user?:{id:string;tokenHash:string}){
  if(!yandexAvailable(config))throw new ApiError(503,"yandex_not_configured","Вход через Яндекс ещё не настроен");

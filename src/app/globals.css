@@ -1192,8 +1192,8 @@ button, a, input, textarea, select, [role="button"] { touch-action: manipulation
 @media (prefers-reduced-motion: reduce) { .message-send-spinner { animation: none; } }
 
 .yandex-login-section { margin-top: 12px; }
-.welcome-card .primary-button.wide, .welcome-card .yandex-login-button { min-height: 44px; }
-.welcome-card .yandex-login-button { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; padding: 8px 18px; border-radius: 11px; font-size: 11px; }
+.welcome-card .primary-button.wide, .welcome-card :is(.yandex-login-button, .oidc-login-button) { min-height: 44px; }
+.welcome-card :is(.yandex-login-button, .oidc-login-button) { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; padding: 8px 18px; border-radius: 11px; font-size: 11px; }
 .yandex-login-brand { display: inline-flex; align-items: center; gap: 2px; }
 .yandex-login-brand img { flex: none; }
 .welcome-channel { margin-top: 14px; }

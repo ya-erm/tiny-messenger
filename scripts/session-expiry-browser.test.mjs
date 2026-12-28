@@ -25,13 +25,19 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   let state = "valid";
   let rotations = 0;
+  let linked = false;
+  let oidcMode, challenge;
+  const issuer = "https://login.example";
   const permanent = "msg_1234567890abcdef";
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
   await page.routeWebSocket("**/*", () => {});
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
+    if (url.origin === issuer) {
+      return route.fulfill({ contentType: "text/html", body: `<script>location.replace("${origin}/auth/oidc/callback/?code=test&state=example")</script>` });
+    }
     if (url.origin === origin) {
-      const name = url.pathname === "/" ? "/index.html" : url.pathname;
+      const name = url.pathname.endsWith("/") ? url.pathname + "index.html" : url.pathname;
       return route.fulfill({ path: fileURLToPath(new URL("../.pages-build/out" + name, import.meta.url)) });
     }
     if (!url.pathname.startsWith("/api/")) return route.abort();
@@ -48,6 +54,28 @@ try {
     if (auth === "Bearer msg_wrong" && url.pathname === "/api/auth/session") {
       return route.fulfill({ json: { ok: true, data: { user: peer } } });
     }
+    if (url.pathname.startsWith("/api/auth/oidc/")) {
+      const success = data => route.fulfill({ json: { ok: true, data } });
+      if (url.pathname.endsWith("/config")) return success({ enabled: true, issuer });
+      if (url.pathname.endsWith("/link")) return success({ linked });
+      const body = route.request().postDataJSON();
+      if (url.pathname.endsWith("/start")) {
+        oidcMode = body.mode;
+        challenge = body.challenge;
+        return success({ state: "example", url: issuer + "/authorize" });
+      }
+      assert.equal(body.mode, oidcMode);
+      assert.equal(body.state, "example");
+      assert.equal(body.code, "test");
+      assert.equal(Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body.verifier))).toString("base64url"), challenge);
+      if (body.mode === "link") {
+        assert.equal(auth, "Bearer " + permanent);
+        linked = true;
+        return success({ linked });
+      }
+      assert.equal(auth, undefined);
+      return success({ user, token: "tmw_oidc" });
+    }
     const data = url.pathname === "/api/sync" ? snapshot : { user, enabled: true, configured: false };
     return route.fulfill({ json: { ok: true, data } });
   });
@@ -57,7 +85,7 @@ try {
   const getToken = () => page.evaluate(key => localStorage.getItem(key), key);
   const settings = page.getByRole("button", { name: "Настройки", exact: true });
   const history = page.locator(".contact-preview").filter({ hasText: message.text });
-  const expired = page.getByRole("alert").filter({ hasText: "Сессия Яндекс ID завершена" });
+  const expired = page.getByRole("alert").filter({ hasText: "Сессия завершена" });
   await setToken("tms_example");
   await page.reload();
   await page.getByText(/Для сайта нужен отдельный вход/).waitFor();
@@ -71,7 +99,7 @@ try {
   await page.reload();
   await history.waitFor();
   await settings.click();
-  await page.getByText(/сессии Яндекс ID действуют 365 дней/).waitFor();
+  await page.getByText(/новая сессия действует 365 дней/).waitFor();
   const input = page.getByLabel("Действующий токен");
   const save = page.getByRole("button", { name: "Сохранить токен" });
   await input.fill("msg_wrong");
@@ -87,6 +115,12 @@ try {
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), permanent);
   assert.equal(await getToken(), permanent);
   assert.equal(rotations, 0);
+  await Promise.all([
+    page.waitForRequest(request => request.url().endsWith("/api/auth/oidc/finish")),
+    page.getByRole("button", { name: "Привязать login.example" }).click(),
+  ]);
+  await page.getByText("Аккаунт привязан. Можно входить без токена.").waitFor();
+  assert.equal(await getToken(), permanent);
 
   state = "offline";
   await page.reload();
@@ -105,6 +139,10 @@ try {
   await page.getByText("Нет доступного канала", { exact: false }).waitFor({ state: "detached" });
 
   state = "valid";
+  await page.getByRole("button", { name: "Войти через login.example" }).click();
+  await history.waitFor();
+  assert.equal(await getToken(), "tmw_oidc");
+  assert.equal(new URL(page.url()).search, "");
   await setToken("tmw_fresh");
   await page.reload();
   await settings.click();

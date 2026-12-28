@@ -44,6 +44,7 @@ import { registrationRequest, clearRegistrationRequest } from "@/lib/registratio
 import { startChannelTelemetry } from "@/lib/channel-telemetry";
 import {clearImageCache,enableImageCache} from "@/lib/image-cache";
 import { YandexAccount } from "@/components/yandex-auth";
+import { consumeOidcLink, OidcAccount } from "@/components/oidc-auth";
 import { ApiChannelSelector } from "@/components/api-channel-selector";
 import { API_CHANNELS, STATIC_CLIENT, CHANNEL_EVENT, CHANNEL_KEY, TOKEN_KEY, currentCredential, fetchChannel, selectedChannel, selectedMode, type ChannelId } from "@/lib/client-transport";
 import { applyCloudChanges, cachePeerProfile, cachedPeerProfile, cacheProfile, cachedProfile, forgetCachedProfile, channelSnapshot, flushMutations, flushReadReceipts, hideCachedMessages, queueMutation, readCachedSnapshot, rememberReadMessages, resolveFailedSend, saveSnapshot, STORAGE_EVENT, type CachedSnapshot, type ReadReceipt } from "@/lib/client-storage";
@@ -271,8 +272,8 @@ function isInvalidToken(error: unknown) {
 }
 
 function signInAgainMessage(credential: string) {
-  if (credential.trim().startsWith("tms_")) return "Для сайта нужен отдельный вход. Войдите через привязанный Яндекс ID или по секретному токену.";
-  if (credential.startsWith("tmw_")) return "Сессия Яндекс ID завершена. Войдите через Яндекс снова.";
+  if (credential.trim().startsWith("tms_")) return "Для сайта нужен отдельный вход. Используйте привязанный аккаунт или секретный токен.";
+  if (credential.startsWith("tmw_")) return "Сессия завершена. Войдите снова.";
   return "Сохранённый токен больше не подходит. Введите актуальный.";
 }
 
@@ -797,6 +798,9 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
   const [pendingSentMessage, setPendingSentMessage] = useState<{ chat: string; id: string } | null>(null);
   const [documentVisible, setDocumentVisible] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  useEffect(() => {
+    if (!embedded && user?.id && consumeOidcLink()) setShowSettings(true);
+  }, [embedded, user?.id]);
   useEffect(()=>{if(user?.id)enableImageCache(user.id);},[user?.id]);
   const { preference: themePreference, chooseTheme } = useThemePreference();
   const { enabled: messageSoundEnabled, choose: chooseMessageSound, observe: observeMessageSound, preview: previewMessageSound } = useMessageSound(user?.id, onIncomingMessage);
@@ -2983,6 +2987,7 @@ function WelcomeScreen({ busy, signInAgain, notice, sharedLabel, onRegister, onL
         </form>
       )}
       <YandexAccount disabled={busy} />
+      <OidcAccount disabled={busy} />
       <ApiChannelSelector collapsible />
       {notice && <p className="inline-error">{notice}</p>}
     </section>
@@ -3678,7 +3683,7 @@ function SettingsDialog({
   const [yandexAvatarUrl, setYandexAvatarUrl] = useState<string>();
   const [view, setView] = useState<"profile" | "avatar" | "notifications">("profile");
   const [showToken, setShowToken] = useState(false);
-  const yandexSession = token.startsWith("tmw_");
+  const webSession = token.startsWith("tmw_");
   const [tokenError, setTokenError] = useState("");
   const [confirmTokenReset, setConfirmTokenReset] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
@@ -3712,7 +3717,7 @@ function SettingsDialog({
 
   async function saveExistingToken(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || embedded || !yandexSession) return;
+    if (busy || embedded || !webSession) return;
     const candidate = String(new FormData(event.currentTarget).get("token") || "").trim();
     if (!candidate.startsWith("msg_")) {
       setTokenError("Введите секретный токен, который начинается с msg_.");
@@ -3920,6 +3925,7 @@ function SettingsDialog({
 
         {view === "profile" && adminAccess ? <div className="settings-section"><a className="notification-help-link" href="/admin/">Администрирование</a></div> : null}
         {view === "profile" && !embedded ? <YandexAccount token={token} userId={user.id} selectedAvatar={avatarUrl} onAvatarAvailable={setYandexAvatarUrl} disabled={busy} onSelectAvatar={(url) => {setAvatarUrl(url);setNotice("Фото Яндекса выбрано. Нажмите «Сохранить», чтобы обновить профиль.");}} /> : null}
+        {view === "profile" && !embedded && <OidcAccount token={token} disabled={busy} />}
         {view === "profile" && embedded && <div className="settings-section token-section">
           <strong>Вход через «Задачи»</strong>
           <p className="form-hint">Это окно работает независимо от основного мессенджера.</p>
@@ -3928,9 +3934,9 @@ function SettingsDialog({
         {view === "profile" && !embedded ? <div className="settings-section token-section">
           {/* Not a <label>: it wraps no input, so the first button became its
               implicit labelled control and inherited :hover from the whole block. */}
-          {yandexSession ? <>
+          {webSession ? <>
             <div className="field-label">Секретный токен</div>
-            <p className="form-hint">Новые сессии Яндекс ID действуют 365 дней. Для постоянного входа сохраните действующий токен в этом браузере. На других устройствах ничего не изменится.</p>
+            <p className="form-hint">При входе через привязанный аккаунт новая сессия действует 365 дней. Для постоянного входа сохраните действующий токен в этом браузере. На других устройствах ничего не изменится.</p>
             {!confirmTokenReset && !confirmLogout && <form onSubmit={saveExistingToken}>
               <label className="field-label">Действующий токен
                 <input name="token" type="password" placeholder="msg_…" autoComplete="off" required disabled={busy} onChange={() => setTokenError("")} />
@@ -3949,14 +3955,14 @@ function SettingsDialog({
           <p className="form-hint">Он работает как пароль и API-ключ. Сохраните его и никому не показывайте.</p></>}
 
           <div className="account-actions">
-            <button type="button" className="danger-link token-reset-link" disabled={busy} onClick={() => { setTokenError(""); setConfirmLogout(false); setConfirmTokenReset(true); }}><Glyph name="refresh" /> {yandexSession ? "Заменить токен" : "Сбросить токен"}</button>
+            <button type="button" className="danger-link token-reset-link" disabled={busy} onClick={() => { setTokenError(""); setConfirmLogout(false); setConfirmTokenReset(true); }}><Glyph name="refresh" /> {webSession ? "Заменить токен" : "Сбросить токен"}</button>
             <button type="button" className="danger-link logout-link" disabled={busy} onClick={() => { setTokenError(""); setConfirmTokenReset(false); setConfirmLogout(true); }}><Glyph name="logout" /> Выйти из этого браузера</button>
           </div>
 
           {confirmTokenReset ? (
             <div className="account-confirmation" role="alert">
               <strong>Сбросить секретный токен?</strong>
-              <p>Старый токен сразу перестанет работать. Устройство и другие браузеры потеряют доступ. В них можно будет войти по новому токену или через привязанный Яндекс ID. В этом браузере новый токен сохранится автоматически.</p>
+              <p>Старый токен сразу перестанет работать. Устройство и другие браузеры потеряют доступ. В них можно будет войти по новому токену или через привязанный аккаунт. В этом браузере новый токен сохранится автоматически.</p>
               <div>
                 <button type="button" className="cancel-button" disabled={busy} onClick={() => setConfirmTokenReset(false)}>Отмена</button>
                 <button type="button" className="danger-button" disabled={busy} onClick={resetToken}>{busy ? "Сбрасываем…" : "Да, сбросить"}</button>
@@ -3967,9 +3973,9 @@ function SettingsDialog({
           {confirmLogout ? (
             <div className="account-confirmation" role="alert">
               <strong>Выйти из этого браузера?</strong>
-              <p>Данные входа будут удалены из этого браузера. Чтобы снова открыть диалоги, используйте привязанный Яндекс ID или резервный токен.</p>
+              <p>Данные входа будут удалены из этого браузера. Чтобы снова открыть диалоги, используйте привязанный аккаунт или резервный токен.</p>
               <div>
-                {!yandexSession ? <button type="button" className="copy-token-button" onClick={() => { void navigator.clipboard.writeText(token); setNotice("Токен скопирован"); }}><Glyph name="copy" /> Скопировать токен</button> : null}
+                {!webSession ? <button type="button" className="copy-token-button" onClick={() => { void navigator.clipboard.writeText(token); setNotice("Токен скопирован"); }}><Glyph name="copy" /> Скопировать токен</button> : null}
                 <button type="button" className="cancel-button" onClick={() => setConfirmLogout(false)}>Отмена</button>
                 <button type="button" className="danger-button" onClick={() => { void onLogout(); }}>Выйти</button>
               </div>
