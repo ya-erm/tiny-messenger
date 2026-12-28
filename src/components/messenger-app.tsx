@@ -2225,8 +2225,24 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
           </div>
         </aside>
 
-        <section className="conversation-panel">
-          {selectedEntry ? <>
+        {selectedEntry ? (
+          <ConversationPanel
+            chat={selectedEntry.ref}
+            request={request}
+            busy={busy}
+            sendCooldownSeconds={sendCooldownSeconds}
+            allowChoice={Boolean(selectedPeer)}
+            onSend={sendMessage}
+            reply={replyTarget?.chat === chatKey(selectedEntry.ref) ? (() => {
+              const original = conversation.find((message) => message.id === replyTarget.id);
+              return original ? { id: original.id, available: true, senderName: original.senderName, text: original.text || original.attachments?.[0]?.originalName || "Вложение" }
+                : { id: replyTarget.id, available: false };
+            })() : null}
+            onCancelReply={() => setReplyTarget(null)}
+            editing={editingMessage && conversation.some((message) => message.id === editingMessage.id) ? editingMessage : null}
+            onEdit={editMessage}
+            onCancelEdit={() => setEditingMessage(null)}
+          >
             <header className="conversation-header">
               <button className="mobile-back" onClick={closeConversation} aria-label="Назад" data-tooltip="Назад" data-tooltip-position="bottom"><Glyph name="back" /></button>
               <Avatar name={selectedEntry.name} avatarUrl={selectedEntry.avatarUrl} avatarBackground={selectedEntry.avatarBackground} className={`contact-avatar large ${selectedGroup ? "group-avatar" : ""}`} />
@@ -2535,25 +2551,12 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                 </button>
               </div>;
             })() : null}
-            <Composer
-              chat={selectedEntry.ref}
-              request={request}
-              busy={busy}
-              sendCooldownSeconds={sendCooldownSeconds}
-              allowChoice={Boolean(selectedPeer)}
-              onSend={sendMessage}
-              reply={replyTarget?.chat === chatKey(selectedEntry.ref) ? (() => {
-                const original = conversation.find((message) => message.id === replyTarget.id);
-                return original ? { id: original.id, available: true, senderName: original.senderName, text: original.text || original.attachments?.[0]?.originalName || "Вложение" }
-                  : { id: replyTarget.id, available: false };
-              })() : null}
-              onCancelReply={() => setReplyTarget(null)}
-              editing={editingMessage && conversation.some((message) => message.id === editingMessage.id) ? editingMessage : null}
-              onEdit={editMessage}
-              onCancelEdit={() => setEditingMessage(null)}
-            />
-          </> : <div className="no-conversation"><span className="brand-mark big">tm</span><h2>Ваши сообщения</h2><p>Выберите диалог или добавьте контакт.</p></div>}
-        </section>
+          </ConversationPanel>
+        ) : (
+          <section className="conversation-panel">
+            <div className="no-conversation"><span className="brand-mark big">tm</span><h2>Ваши сообщения</h2><p>Выберите диалог или добавьте контакт.</p></div>
+          </section>
+        )}
       </div>
 
       <VoiceExperienceUi voice={voice} />
@@ -2860,7 +2863,20 @@ function WelcomeScreen({ busy, notice, sharedLabel, onRegister, onLogin, appInst
   </main>;
 }
 
-function Composer({ chat, request, busy, sendCooldownSeconds, allowChoice, onSend, reply, onCancelReply, editing, onEdit, onCancelEdit }: { chat: ChatRef; request: AttachmentRequest; busy: boolean; sendCooldownSeconds: number; allowChoice: boolean; onSend: (input: SendInput) => Promise<void>; reply: MessageReply | null; onCancelReply: () => void; editing: { text: string } | null; onEdit: (text: string) => Promise<void>; onCancelEdit: () => void }) {
+function ConversationPanel({ children, chat, request, busy, sendCooldownSeconds, allowChoice, onSend, reply, onCancelReply, editing, onEdit, onCancelEdit }: {
+  children: React.ReactNode;
+  chat: ChatRef;
+  request: AttachmentRequest;
+  busy: boolean;
+  sendCooldownSeconds: number;
+  allowChoice: boolean;
+  onSend: (input: SendInput) => Promise<void>;
+  reply: MessageReply | null;
+  onCancelReply: () => void;
+  editing: { text: string } | null;
+  onEdit: (text: string) => Promise<void>;
+  onCancelEdit: () => void;
+}) {
   const draft = useAttachmentDraft(chat, request);
   const input = useRef<HTMLTextAreaElement>(null);
   const replyRef = useRef(reply);
@@ -2909,14 +2925,14 @@ function Composer({ chat, request, busy, sendCooldownSeconds, allowChoice, onSen
   const [draggingFiles, setDraggingFiles] = useState(false);
   const canAttach = !editing && !busy && limits?.enabled;
 
-  function dragFiles(event: DragEvent<HTMLFormElement>) {
+  function dragFiles(event: DragEvent<HTMLElement>) {
     if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = canAttach ? "copy" : "none";
     setDraggingFiles(true);
   }
 
-  function dropFiles(event: DragEvent<HTMLFormElement>) {
+  function dropFiles(event: DragEvent<HTMLElement>) {
     setDraggingFiles(false);
     if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
@@ -2965,18 +2981,7 @@ function Composer({ chat, request, busy, sendCooldownSeconds, allowChoice, onSen
     } catch { /* The parent displays the local storage error. */ }
     finally { submitting.current = false; }
   }
-  return <form className="composer" onSubmit={submit}
-    onDragEnter={dragFiles}
-    onDragOver={dragFiles}
-    onDragLeave={(event) => {
-      if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
-      setDraggingFiles(false);
-    }}
-    onDrop={dropFiles}
-  >
-    {draggingFiles && canAttach ? <div className="composer-drop-hint">
-      {draft.files.length >= limits.maxFilesPerMessage ? "Достигнут лимит вложений" : "Отпустите файлы, чтобы прикрепить"}
-    </div> : null}
+  const composer = <form className="composer" onSubmit={submit}>
     {!editing && reply ? <div className="editing-banner reply-banner">
       <Glyph name="reply" /><div className="editing-copy"><strong>Ответ{reply.available ? ` · ${reply.senderName}` : ""}</strong><small>{reply.available ? reply.text : "Сообщение удалено или недоступно"}</small></div>
       <button type="button" className="small-icon-button" onClick={onCancelReply} aria-label="Отменить ответ"><Glyph name="close" /></button>
@@ -2994,6 +2999,23 @@ function Composer({ chat, request, busy, sendCooldownSeconds, allowChoice, onSen
     {!editing ? <AttachmentDrafts draft={draft} disabled={busy} /> : null}
     {!editing && kind === "choice" && <div className="option-fields"><label><span>Вариант 1 <small>{Array.from(left).length}/{LIMITS.option}</small></span><input required value={left} maxLength={LIMITS.option} onChange={(event) => setLeft(event.target.value)} /></label><label><span>Вариант 2 <small>{Array.from(right).length}/{LIMITS.option}</small></span><input required value={right} maxLength={LIMITS.option} onChange={(event) => setRight(event.target.value)} /></label></div>}
   </form>;
+
+  return <section
+    className="conversation-panel"
+    onDragEnter={dragFiles}
+    onDragOver={dragFiles}
+    onDragLeave={(event) => {
+      if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+      setDraggingFiles(false);
+    }}
+    onDrop={dropFiles}
+  >
+    {children}
+    {composer}
+    {draggingFiles && canAttach ? <div className="conversation-drop-hint">
+      <span>{draft.files.length >= limits.maxFilesPerMessage ? "Достигнут лимит вложений" : "Отпустите файлы, чтобы прикрепить"}</span>
+    </div> : null}
+  </section>;
 }
 
 function ContactDialog({ defaultId, busy, request, onClose, onSubmit }: { defaultId: string; busy: boolean; request: <T>(path: string, init?: RequestInit) => Promise<T>; onClose: () => void; onSubmit: (id: string) => void }) {
