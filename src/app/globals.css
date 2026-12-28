@@ -984,7 +984,9 @@ button, a, input, textarea, select, [role="button"] { touch-action: manipulation
 .attachment-viewer-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
 .attachment-viewer-bar strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 75vw; font-size: 14px; }
 .attachment-viewer-bar .attachment-image-size { margin-right: auto; }
-.attachment-viewer-bar button { border: 0; background: #ffffff20; color: white; font-size: 25px; width: 36px; height: 36px; border-radius: 50%; cursor: pointer; flex-shrink: 0; }
+.attachment-viewer:focus { outline: none; }
+.attachment-viewer-bar button { display: grid; place-items: center; padding: 0; border: 0; background: #ffffff20; color: white; width: 36px; height: 36px; border-radius: 50%; cursor: pointer; flex-shrink: 0; }
+.attachment-viewer-bar button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
 .attachment-viewer video { display: block; max-width: 90vw; max-height: 78dvh; object-fit: contain; }
 .image-viewer[open] { display: flex; flex-direction: column; width: 96vw; height: 94dvh; overflow: hidden; }
 .image-viewer-stage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }

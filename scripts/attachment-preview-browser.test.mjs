@@ -165,6 +165,15 @@ try {
     await sentPhotos.first().locator("img").click();
     await dialog.locator(".image-viewer-placeholder").waitFor();
     await dialog.getByRole("status").waitFor();
+    assert.equal(await dialog.evaluate(el => el === document.activeElement), true, "Opening the viewer should focus the dialog");
+    const actions = dialog.locator(".attachment-viewer-bar button");
+    assert.equal(await actions.count(), 2);
+    for (const action of await actions.all()) {
+      const button = await action.boundingBox();
+      const icon = await action.locator("svg").boundingBox();
+      assert.ok(Math.abs(button.x + button.width / 2 - icon.x - icon.width / 2) < 1);
+      assert.ok(Math.abs(button.y + button.height / 2 - icon.y - icon.height / 2) < 1);
+    }
     const initial = await dialog.boundingBox();
     assert(initial.width >= viewport.width * .9 && initial.height >= viewport.height * .9);
     assert.equal(await dialog.locator("img").evaluate(img => img.naturalWidth), 192);
@@ -179,6 +188,12 @@ try {
     assert.equal(await dialog.locator("img").evaluate(img => img.naturalWidth), 512);
     assert.equal(await dialog.getByRole("status").count(), 0);
     if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: process.env.SCREENSHOT_DIR + "/loaded-" + viewport.width + ".png" });
+    if (!mobile && browser.browserType() === chromium) {
+      for (const action of await actions.all()) {
+        await page.keyboard.press("Tab");
+        assert.ok(await action.evaluate(button => button.matches(":focus-visible")));
+      }
+    }
     await close();
     await sentPhotos.nth(1).click();
     await checkSlide("next.png", "2 из 3");

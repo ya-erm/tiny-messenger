@@ -172,7 +172,12 @@ function AttachmentViewer({ name, src, thumbnail, error, onError, onClose, navig
   const [decoded, setDecoded] = useState("");
   const ready = !!src && decoded === src;
   const loading = !children && !ready && !error;
-  useLayoutEffect(() => { dialog.current?.showModal(); }, []);
+  useLayoutEffect(() => {
+    const viewer = dialog.current;
+    if (!viewer) return;
+    viewer.showModal();
+    viewer.focus({ preventScroll: true });
+  }, []);
 
   function move(step: number) {
     if (gallery) gallery.select((gallery.index + step + gallery.count) % gallery.count);
