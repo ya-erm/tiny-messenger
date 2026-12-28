@@ -1,12 +1,10 @@
 import { ApiError, ok, route } from "@/lib/api";
 import { authenticate, publicUser } from "@/lib/auth";
-import { LIMITS } from "@/lib/constants";
+import { LIMITS, MAX_SEARCH_QUERY_LENGTH } from "@/lib/constants";
 import { read } from "@/lib/db";
 import { assertRateLimit } from "@/lib/rate-limit";
 import { toUserRecord } from "@/lib/store";
 import { cleanNickname, cleanString, validLength, validNickname } from "@/lib/validation";
-
-const MAX_SEARCH_QUERY_LENGTH = Math.max(36, LIMITS.name, LIMITS.nickname + 1);
 
 function searchRank(candidate: { id: string; name: string; nickname?: string }, query: string) {
   const id = candidate.id.toLowerCase();

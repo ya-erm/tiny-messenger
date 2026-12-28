@@ -34,7 +34,7 @@ func publicUser(user M) M {
 	return out
 }
 func parseUser(v M) M {
-	if v == nil || !validUUID(v["id"]) || runeCount(s(v, "name")) < 1 || runeCount(s(v, "name")) > 20 || !validUTC(v["createdAt"]) || !validUTC(v["updatedAt"]) || !hashRE.MatchString(s(v, "tokenHash")) {
+	if v == nil || !validUUID(v["id"]) || runeCount(s(v, "name")) < 1 || runeCount(s(v, "name")) > maxProfileName || !validUTC(v["createdAt"]) || !validUTC(v["updatedAt"]) || !hashRE.MatchString(s(v, "tokenHash")) {
 		invalid("replicated user")
 	}
 	if v["nickname"] != nil && !nicknameRE.MatchString(s(v, "nickname")) {

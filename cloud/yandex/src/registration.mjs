@@ -1,3 +1,4 @@
+import { LIMITS } from "../shared/constants.mjs";
 import { createToken, NATIVE_TOKEN } from "../shared/native-token.mjs";
 import {randomUUID,createHash} from 'node:crypto';
 import {HttpError} from './errors.mjs';
@@ -10,7 +11,7 @@ export function createRegistrationService(database,service,publicUser){
  return {
   async register(body,sourceIp='unknown'){
    const supplied=clean(body.name),animal=supplied?animalProfileByName(supplied):randomAnimalProfile(),name=supplied||animal?.name||randomAnimalProfile().name,nickname=typeof body.nickname==='string'?body.nickname.trim():'';
-   if(!name||Array.from(name).length>20)throw new HttpError(422,'invalid_name','Имя должно быть не длиннее 20 символов');
+   if(!name||Array.from(name).length>LIMITS.name)throw new HttpError(422,'invalid_name',`Имя должно быть не длиннее ${LIMITS.name} символов`);
    if(nickname&&!/^[a-z0-9_.-]{1,32}$/.test(nickname))throw new HttpError(422,'invalid_nickname','Ник: до 32 строчных латинских букв, цифр или символов _ . -');
    const stable=body.clientRequestId!==undefined||body.registrationToken!==undefined;
    if(stable&&(!uuid(body.clientRequestId)||!NATIVE_TOKEN.test(body.registrationToken)))throw new HttpError(422,'invalid_registration_request','Некорректный идентификатор регистрации');

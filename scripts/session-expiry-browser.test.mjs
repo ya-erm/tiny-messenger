@@ -98,6 +98,10 @@ try {
   await nameField.fill("Аня");
   assert.equal(await avatar.locator("img").count(), 0);
   assert.equal(await avatar.textContent(), "А");
+  const fullName = "Я".repeat(63) + "🦉";
+  await nameField.fill(fullName + "X");
+  assert.equal(await nameField.inputValue(), fullName);
+  assert.equal(await page.locator(".character-count").textContent(), "64 / 64");
   await nameField.clear();
   assert.equal(await avatar.locator("img").getAttribute("src"), generated);
   await page.getByRole("button", { name: "Вход", exact: true }).click();

@@ -1,8 +1,7 @@
 export const JSON_BODY_LIMIT = 16_384;
 
 export const LIMITS = {
-  // Names may wrap on the 80x160 display; choice captions remain deliberately tiny.
-  name: 20,
+  name: 64,
   contactAlias: 40,
   nickname: 32,
   avatarUrl: 500,
@@ -21,4 +20,5 @@ export const LIMITS = {
   groupMembersMax: 50,
 } as const;
 
+export const MAX_SEARCH_QUERY_LENGTH = Math.max(36, LIMITS.name, LIMITS.nickname + 1);
 export const API_VERSION = 1;

@@ -34,8 +34,8 @@ import { attachmentPreview, type AttachmentInfo, type AttachmentLimits } from "@
 import { ComposerTools } from "@/components/composer-tools";
 import { useComposerFormat } from "@/components/composer-format";
 import { clipboardFiles } from "@/lib/clipboard-files";
-import { JSON_BODY_LIMIT, LIMITS } from "@/lib/constants";
-import { cleanString, isUuid } from "@/lib/validation";
+import { JSON_BODY_LIMIT, LIMITS, MAX_SEARCH_QUERY_LENGTH } from "@/lib/constants";
+import { cleanString, isUuid, limitCharacters } from "@/lib/validation";
 import { publicAvatarUrl, animalAvatars, animalNames, animalProfileByName, randomAnimalName } from "@/lib/names";
 import { reactionLabel } from "@/lib/reactions";
 import type { MessageReply, MessageReaction, MessageStatus, PublicContact, PublicGroup, PublicGroupMessage, PublicMessage, PublicUser } from "@/lib/types";
@@ -2972,7 +2972,7 @@ function WelcomeScreen({ busy, signInAgain, notice, sharedLabel, onRegister, onL
               </button>
             </div>
             <Avatar className="avatar" name={registrationName} avatarUrl={avatarUrl} />
-            <input id="welcome-name" autoFocus value={name} maxLength={LIMITS.name} onChange={(event) => setName(event.target.value)} placeholder={suggestion} />
+            <input id="welcome-name" autoFocus value={name} onChange={(event) => setName(limitCharacters(event.target.value, LIMITS.name))} placeholder={suggestion} />
           </div>
           <div className="character-count">{Array.from(name).length} / {LIMITS.name}</div>
           <label className="field-label">Ник <span className="optional-label">необязательно</span>
@@ -3286,7 +3286,7 @@ function ContactDialog({ initial, contacts, busy, request, onClose, onSubmit, on
         </div>
         <div className="contact-search-panel">
           <label className="field-label">Поиск
-            <input autoFocus value={value} maxLength={36} autoComplete="off" spellCheck={false} onChange={(event) => setValue(event.target.value)} placeholder="Имя, @ник или UUID" />
+            <input autoFocus value={value} autoComplete="off" spellCheck={false} onChange={(event) => setValue(limitCharacters(event.target.value, MAX_SEARCH_QUERY_LENGTH))} placeholder="Имя, @ник или UUID" />
           </label>
           <div className="contact-search-results" aria-live="polite">
             {!searching && !query && !searchError && results.length === 0 ? (
@@ -3382,7 +3382,7 @@ function UserSearch({ request, contacts, exclude, disabled, pickLabel, onPick }:
   return (
     <div className="user-search">
       <label className="field-label">Поиск
-        <input value={value} maxLength={36} autoComplete="off" spellCheck={false} onChange={(event) => setValue(event.target.value)} placeholder="Имя, @ник или UUID" />
+        <input value={value} autoComplete="off" spellCheck={false} onChange={(event) => setValue(limitCharacters(event.target.value, MAX_SEARCH_QUERY_LENGTH))} placeholder="Имя, @ник или UUID" />
       </label>
       <div className="contact-search-results user-search-results" aria-live="polite">
         {searching ? <p className="contact-search-status">Ищем пользователей…</p> : null}
@@ -3826,7 +3826,7 @@ function SettingsDialog({
               </div>
               <div className="profile-identity-fields">
                 <label className="field-label">Имя
-                  <input value={name} maxLength={LIMITS.name} onChange={(event) => setName(event.target.value)} />
+                  <input value={name} onChange={(event) => setName(limitCharacters(event.target.value, LIMITS.name))} />
                 </label>
                 <label className="field-label">
                   <span className="profile-field-label-row">

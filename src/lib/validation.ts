@@ -5,6 +5,11 @@ export function characterCount(value: string) {
   return Array.from(value).length;
 }
 
+// HTML maxlength counts UTF-16 units, while both APIs count Unicode code points.
+export function limitCharacters(value: string, max: number) {
+  return value.length <= max ? value : Array.from(value).slice(0, max).join("");
+}
+
 export function cleanString(value: unknown) {
   return typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
 }

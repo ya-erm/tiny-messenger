@@ -18,9 +18,11 @@ type Response struct {
 	IsBase64Encoded bool              `json:"isBase64Encoded"`
 }
 
+const maxProfileName = 64
+
 var mutationTypes = []string{"message.create", "message.edit", "message.delete", "reaction.set"}
 var capabilities = []string{"personal-text", "edits", "reactions", "deletions", "changes", "native-token", "groups", "quotes", "choices", "attachments", "registration", "contacts-write", "profile-write", "token-rotation", "device-telemetry", "yandex-login", "image-thumbnails", "admin-charts-v4"}
-var limits = M{"name": 20, "nickname": 32, "avatarUrl": 500, "message": 16384, "option": 8, "optionId": 64, "choiceOptionsMin": 2, "choiceOptionsMax": 2, "tokenMin": 8, "tokenMax": 64, "pageSize": 100, "groupName": 40, "groupMembersMax": 50}
+var limits = M{"name": maxProfileName, "nickname": 32, "avatarUrl": 500, "message": 16384, "option": 8, "optionId": 64, "choiceOptionsMin": 2, "choiceOptionsMax": 2, "tokenMin": 8, "tokenMax": 64, "pageSize": 100, "groupName": 40, "groupMembersMax": 50}
 
 func productionConfig() M {
 	origins := []string{}

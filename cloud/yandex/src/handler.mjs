@@ -1,3 +1,4 @@
+import { LIMITS } from "../shared/constants.mjs";
 import {adminGraph} from "../shared/admin-graph.mjs";
 import {adminTimeline,timelineUsers} from "../shared/admin-timeline.mjs";
 import {adminAllowed,adminUsers,adminDevices,adminOptions} from "../shared/admin-protocol.mjs";
@@ -13,7 +14,7 @@ import { REPLICATION_MAX_BYTES } from "../shared/replication.mjs";
 import { connectYdb } from "./store-ydb.mjs";
 
 const mutationTypes = ["message.create", "message.edit", "message.delete", "reaction.set"];
-const limits = { name: 20, nickname: 32, avatarUrl: 500, message: 16384, option: 8, optionId: 64,
+const limits = { name: LIMITS.name, nickname: 32, avatarUrl: 500, message: 16384, option: 8, optionId: 64,
   choiceOptionsMin: 2, choiceOptionsMax: 2, tokenMin: 8, tokenMax: 64, pageSize: 100, groupName: 40, groupMembersMax: 50 };
 let servicePromise;
 async function getService() {

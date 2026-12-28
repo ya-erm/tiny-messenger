@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"math/big"
 	"strings"
 	"time"
@@ -40,8 +41,8 @@ func (sv *Service) register(ctx context.Context, body M, ip string) M {
 		name = s(animal, "name")
 	}
 	nickname := strings.TrimSpace(s(body, "nickname"))
-	if name == "" || runeCount(name) > 20 {
-		fail(422, "invalid_name", "Имя должно быть не длиннее 20 символов")
+	if name == "" || runeCount(name) > maxProfileName {
+		fail(422, "invalid_name", fmt.Sprintf("Имя должно быть не длиннее %d символов", maxProfileName))
 	}
 	if nickname != "" && !nicknameRE.MatchString(nickname) {
 		fail(422, "invalid_nickname", "Ник: до 32 строчных латинских букв, цифр или символов _ . -")

@@ -31,8 +31,9 @@ def node(code, input_text=None):
 metadata = json.loads(node('''
 import fs from 'node:fs';import vm from 'node:vm';
 import{ROW_TABLES}from'./cloud/yandex/shared/rows.mjs';
+import{LIMITS}from'./cloud/yandex/shared/constants.mjs';
 const source=fs.readFileSync('./cloud/yandex/shared/names.mjs','utf8').replace(/^import .*$/mg,'').replace(/^export /mg,'');
-const animals=vm.runInNewContext(source+'\\nanimalProfiles.map(p=>namesForProfile(p).map(name=>publicAnimalProfile(p,name)))',{LIMITS:{name:20}});
+const animals=vm.runInNewContext(source+'\\nanimalProfiles.map(p=>namesForProfile(p).map(name=>publicAnimalProfile(p,name)))',{LIMITS});
 console.log(JSON.stringify({tables:ROW_TABLES,animals}));
 '''))
 for name, value in [('animals.json', metadata['animals']), ('row-tables.json', metadata['tables'])]:

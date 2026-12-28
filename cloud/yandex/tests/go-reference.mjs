@@ -47,4 +47,9 @@ await call('DELETE','/api/messages/'+id(21),{scope:'me'},2);await call('GET','/a
 await call('PATCH','/api/me',{name:'Новое имя',nickname:'go-test'});await call('GET','/api/me');
 await call('POST','/api/me/token',{operationId:id(50),replacementToken:'msg_'+ '4'.repeat(16),changedAt:new Date().toISOString()});await call('GET','/api/me');await call('GET','/api/me',undefined,4);
 await call('POST','/api/auth/register',{name:'Новый',clientRequestId:id(60),registrationToken:'msg_'+ '6'.repeat(16)});await call('POST','/api/auth/register',{name:'Новый',clientRequestId:id(60),registrationToken:'msg_'+ '6'.repeat(16)});await call('POST','/api/auth/register',{name:'Другой',clientRequestId:id(60),registrationToken:'msg_'+ '6'.repeat(16)});
+const fullName = "Я".repeat(63) + "🦉";
+await call("POST", "/api/auth/register", {name:fullName, clientRequestId:id(61), registrationToken:"msg_"+"7".repeat(32)});
+await call("POST", "/api/auth/register", {name:fullName+"X", clientRequestId:id(62), registrationToken:"msg_"+"8".repeat(32)});
+await call("PATCH", "/api/me", {name:fullName}, 2);
+await call("PATCH", "/api/me", {name:fullName+"X"}, 2);
 console.log(JSON.stringify({seed,steps,config}));
