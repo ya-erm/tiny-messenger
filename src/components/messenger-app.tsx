@@ -35,8 +35,8 @@ import { ComposerTools } from "@/components/composer-tools";
 import { useComposerFormat } from "@/components/composer-format";
 import { clipboardFiles } from "@/lib/clipboard-files";
 import { JSON_BODY_LIMIT, LIMITS } from "@/lib/constants";
-import { isUuid } from "@/lib/validation";
-import { publicAvatarUrl, animalAvatars, animalNames, randomAnimalName } from "@/lib/names";
+import { cleanString, isUuid } from "@/lib/validation";
+import { publicAvatarUrl, animalAvatars, animalNames, animalProfileByName, randomAnimalName } from "@/lib/names";
 import { reactionLabel } from "@/lib/reactions";
 import type { MessageReply, MessageReaction, MessageStatus, PublicContact, PublicGroup, PublicGroupMessage, PublicMessage, PublicUser } from "@/lib/types";
 
@@ -2928,13 +2928,15 @@ function WelcomeScreen({ busy, signInAgain, notice, sharedLabel, onRegister, onL
   const [nickname, setNickname] = useState("");
   const [loginToken, setLoginToken] = useState("");
   const [suggestion, setSuggestion] = useState<string>(animalNames[0]);
+  const registrationName = cleanString(name) || suggestion;
+  const avatarUrl = useMemo(() => animalProfileByName(registrationName)?.avatarUrl, [registrationName]);
 
   useEffect(() => {
     setSuggestion(randomAnimalName());
   }, []);
 
   function generateName() {
-    const generated = randomAnimalName(suggestion);
+    const generated = randomAnimalName(registrationName);
     setSuggestion(generated);
     setName(generated);
   }
@@ -2959,7 +2961,7 @@ function WelcomeScreen({ busy, signInAgain, notice, sharedLabel, onRegister, onL
       <div className="mode-tabs"><button className={mode === "new" ? "active" : ""} onClick={() => setMode("new")}>Регистрация</button><button className={mode === "login" ? "active" : ""} onClick={() => setMode("login")}>Вход</button></div>
       {sharedLabel ? <div className="shared-link-invite"><Glyph name="user" /><span><strong>{sharedLabel}</strong> приглашает вас в диалог. После входа чат откроется автоматически.</span></div> : null}
       {mode === "new" ? (
-        <form onSubmit={(event) => { event.preventDefault(); void onRegister(name.trim() || suggestion, nickname); }}>
+        <form onSubmit={(event) => { event.preventDefault(); void onRegister(registrationName, nickname); }}>
           <h2>Как вас представить?</h2>
           <p className="form-hint">Если имя оставить пустым, мы придумаем его сами</p>
           <div className="field-label">
@@ -2969,25 +2971,30 @@ function WelcomeScreen({ busy, signInAgain, notice, sharedLabel, onRegister, onL
                 <Glyph name="refresh" /> Другое имя
               </button>
             </div>
-            <input id="welcome-name" autoFocus value={name} maxLength={LIMITS.name} onChange={(event) => setName(event.target.value)} placeholder={suggestion} />
+            <div className="welcome-name-row">
+              <Avatar className="avatar" name={registrationName} avatarUrl={avatarUrl} />
+              <input id="welcome-name" autoFocus value={name} maxLength={LIMITS.name} onChange={(event) => setName(event.target.value)} placeholder={suggestion} />
+            </div>
           </div>
           <div className="character-count">{Array.from(name).length} / {LIMITS.name}</div>
           <label className="field-label">Ник <span className="optional-label">необязательно</span>
             <input value={nickname} maxLength={LIMITS.nickname} pattern="[a-z0-9_.-]+" autoCapitalize="none" autoComplete="off" spellCheck={false} onChange={(event) => setNickname(event.target.value.toLowerCase())} />
           </label>
           <p className="input-hint">По нику вас будет проще найти</p>
-          <button className="primary-button wide" disabled={busy}>{busy ? "Начинаем…" : "Начать общаться"}</button>
+          <button className="primary-button wide" disabled={busy}>{busy ? "Регистрируем…" : "Зарегистрироваться"}</button>
         </form>
       ) : (
         <form onSubmit={(event) => { event.preventDefault(); void onLogin(loginToken); }}>
           <h2>Продолжите общение</h2>
           {signInAgain ? <p className="inline-error" role="alert">{signInAgain}</p> : <p className="form-hint">Введите ваш секретный токен.</p>}
-          <label className="field-label">Секретный токен<input type="password" autoFocus required value={loginToken} onChange={(event) => setLoginToken(event.target.value)} placeholder="msg_…" autoComplete="off" /></label>
+          <label className="field-label">Секретный токен<input type="password" autoFocus required value={loginToken} onChange={(event) => setLoginToken(event.target.value)} placeholder="***" autoComplete="off" /></label>
           <button className="primary-button wide login-button" disabled={busy}>{busy ? "Проверяем…" : "Войти по токену"}</button>
         </form>
       )}
-      <YandexAccount disabled={busy} />
-      <OidcAccount disabled={busy} />
+      {mode === "login" && <>
+        <YandexAccount disabled={busy} />
+        <OidcAccount disabled={busy} />
+      </>}
       <ApiChannelSelector collapsible />
       {notice && <p className="inline-error">{notice}</p>}
     </section>

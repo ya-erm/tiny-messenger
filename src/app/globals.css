@@ -473,6 +473,9 @@ button, a, input, textarea, select, [role="button"] { touch-action: manipulation
 .field-label input { width: 100%; margin-top: 7px; padding: 12px 13px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 10px; outline: none; font-size: 12px; text-transform: none; }
 .field-label input:focus { background: var(--raised); border-color: var(--green-ink); box-shadow: 0 0 0 3px rgba(47,111,87,.09); }
 .field-label-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.welcome-name-row { display: flex; align-items: center; gap: 10px; margin-top: 7px; }
+.welcome-name-row .avatar { width: 40px; height: 40px; font-size: 16px; }
+.field-label .welcome-name-row input { min-width: 0; margin-top: 0; }
 .generate-name-button { display: inline-flex; align-items: center; gap: 4px; padding: 0; color: var(--green-ink); background: transparent; border: 0; font-size: 9px; font-weight: 800; text-transform: none; cursor: pointer; }
 .generate-name-button .glyph { --icon-size: var(--icon-inline); }
 .character-count { margin: 5px 2px 17px; color: var(--muted); text-align: right; font-size: 9px; }
@@ -1194,6 +1197,7 @@ button, a, input, textarea, select, [role="button"] { touch-action: manipulation
 @media (prefers-reduced-motion: reduce) { .message-send-spinner { animation: none; } }
 
 .yandex-login-section { margin-top: 12px; }
+.welcome-card form + .yandex-login-section { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
 .welcome-card .primary-button.wide, .welcome-card :is(.yandex-login-button, .oidc-login-button) { min-height: 44px; }
 .welcome-card :is(.yandex-login-button, .oidc-login-button) { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; padding: 8px 18px; border-radius: 11px; font-size: 11px; }
 .yandex-login-brand { display: inline-flex; align-items: center; gap: 2px; }
