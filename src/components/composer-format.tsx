@@ -1,3 +1,4 @@
+import { Bold, Check, ChevronDown, ChevronUp, CodeXml, Italic, Link2, SquareCode, Strikethrough, Type, Underline, X } from "lucide-react";
 import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
@@ -6,14 +7,14 @@ import { activeFormats, applyFormat, createMessageEditor, editorState } from "./
 import { QuoteIcon } from "./message-quote";
 
 const formats = [
-  ["strong", "Жирный", <strong key="b">B</strong>],
-  ["em", "Курсив", <em key="i">I</em>],
-  ["u", "Подчёркнутый", <u key="u">U</u>],
-  ["s", "Зачёркнутый", <s key="s">S</s>],
-  ["code", "Моноширинный", <svg key="code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>],
-  ["block", "Блок кода", <svg key="block" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="4"/><path d="m10 9-3 3 3 3m4-6 3 3-3 3"/></svg>],
+  ["strong", "Жирный", <Bold key="strong" aria-hidden="true" />],
+  ["em", "Курсив", <Italic key="em" aria-hidden="true" />],
+  ["u", "Подчёркнутый", <Underline key="u" aria-hidden="true" />],
+  ["s", "Зачёркнутый", <Strikethrough key="s" aria-hidden="true" />],
+  ["code", "Моноширинный", <CodeXml key="code" aria-hidden="true" />],
+  ["block", "Блок кода", <SquareCode key="block" aria-hidden="true" />],
   ["quote", "Цитата", <QuoteIcon key="quote" />],
-  ["link", "Ссылка", <svg key="link" viewBox="0 0 24 24"><path d="m9 15 6-6m-4-1 3-3a4 4 0 0 1 6 6l-3 3m-4 2-3 3a4 4 0 0 1-6-6l3-3"/></svg>],
+  ["link", "Ссылка", <Link2 key="link" aria-hidden="true" />],
 ] as const;
 
 const mobileFormats = [
@@ -138,7 +139,7 @@ export function useComposerFormat(text: string, setText: (text: string) => void,
 
   const toggle = <button ref={trigger} type="button" className="composer-tool format-toggle" aria-expanded={open} aria-label="Форматирование"
     onKeyDown={event => { if (event.key === "Escape") close(); }}
-    onMouseDown={event => event.preventDefault()} onClick={() => { setAddress(null); setOpen(!open); }}>Aa</button>;
+    onMouseDown={event => event.preventDefault()} onClick={() => { setAddress(null); setOpen(!open); }}><Type aria-hidden="true" /></button>;
 
   const linkEditor = address !== null && <div className="format-link">
       <input autoFocus type="text" inputMode="url" aria-label="Адрес ссылки" placeholder="https://…" value={address}
@@ -148,7 +149,7 @@ export function useComposerFormat(text: string, setText: (text: string) => void,
           if (event.key === "Escape") { event.preventDefault(); closeLink(); }
         }} />
       <button type="button" disabled={!linkUrl(address.trim())} onClick={() => apply("link")}>Вставить</button>
-      <button type="button" onClick={closeLink} aria-label="Отменить ссылку">×</button>
+      <button type="button" onClick={closeLink} aria-label="Отменить ссылку"><X aria-hidden="true" /></button>
     </div>;
 
   if (mobile) {
@@ -156,11 +157,14 @@ export function useComposerFormat(text: string, setText: (text: string) => void,
       onMouseDown={event => { if (event.target instanceof HTMLButtonElement) event.preventDefault(); }}>
       {linkEditor || <>
         <button type="button" className="selection-format-toggle" aria-expanded={open}
-          onClick={() => setOpen(!open)}>Форматировать</button>
+          onClick={() => setOpen(!open)}>
+          Форматировать {open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronUp size={16} aria-hidden="true" />}
+        </button>
         {open && <div role="group" aria-label="Формат текста" className="selection-formats">
           {mobileFormats.map(([format, title]) =>
             <button key={format} type="button" aria-pressed={active.has(format)} onClick={() => apply(format)}>
               {format === "link" && active.has(format) ? "Убрать ссылку" : title}
+              {active.has(format) && <Check size={16} aria-hidden="true" />}
             </button>)}
         </div>}
       </>}

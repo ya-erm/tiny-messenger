@@ -1,5 +1,10 @@
 "use client";
 
+import {
+  Archive, AudioLines, Bell, BellOff, Check, CheckCheck, ChevronLeft, Copy, Download, EllipsisVertical,
+  Eye, EyeOff, LogOut, Paperclip, Pencil, Phone, RefreshCw, Reply, RotateCw, Send, Settings, Share2, SmilePlus,
+  SquareCheck, Trash2, UserRound, UserRoundPlus, UsersRound, Volume2, VolumeX, X,
+} from "lucide-react";
 import { pendingTokenChange, clearTokenChange } from "@/lib/token-rotation-client";
 import Image, { type StaticImageData } from "next/image";
 import { type ClipboardEvent, CSSProperties, type DragEvent, FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -383,38 +388,19 @@ function InstallHelpDialog({ onClose }: { onClose: () => void }) {
   </dialog>;
 }
 
-type GlyphName = "plus" | "settings" | "copy" | "back" | "send" | "user" | "users" | "refresh" | "eye" | "eyeOff" | "logout" | "close" | "share" | "trash" | "select" | "more" | "archive" | "bell" | "bellOff" | "volume" | "volumeOff" | "install" | "phone" | "edit" | "smile" | "reply";
+const glyphs = {
+  addContact: UserRoundPlus, audio: AudioLines, archive: Archive, back: ChevronLeft, bell: Bell, bellOff: BellOff,
+  check: Check, close: X, copy: Copy, edit: Pencil, eye: Eye, eyeOff: EyeOff, install: Download,
+  logout: LogOut, more: EllipsisVertical, phone: Phone, refresh: RefreshCw, reply: Reply, retry: RotateCw,
+  select: SquareCheck, send: Send, settings: Settings, share: Share2, smile: SmilePlus,
+  trash: Trash2, user: UserRound, users: UsersRound, volume: Volume2, volumeOff: VolumeX,
+};
+
+type GlyphName = keyof typeof glyphs;
 
 function Glyph({ name }: { name: GlyphName }) {
-  const paths = {
-    plus: <path d="M12 5v14M5 12h14" />,
-    settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21h-4v-.1A1.7 1.7 0 0 0 8.6 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3v-4h.1A1.7 1.7 0 0 0 4.6 8.6a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h4v.1A1.7 1.7 0 0 0 15.4 4.6a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.15.38.37.72.66 1 .3.29.69.43 1.1.4h.1v4h-.1c-.41-.03-.8.11-1.1.4-.29.28-.51.62-.66 1Z" /></>,
-    reply: <><path d="m9 10-5 5 5 5" /><path d="M4 15h9a7 7 0 0 0 7-7V4" /></>,
-    copy: <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3" /></>,
-    back: <path d="m15 18-6-6 6-6" />,
-    send: <><path d="m22 2-7 20-4-9-9-4Z" /><path d="M22 2 11 13" /></>,
-    user: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
-    users: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><circle cx="17" cy="9" r="3" /><path d="M15.5 14.8A5.5 5.5 0 0 1 22 20" /></>,
-    refresh: <><path d="M20 7v5h-5" /><path d="M4 17v-5h5" /><path d="M6.1 9a7 7 0 0 1 11.7-2.6L20 12M4 12l2.2 5.6A7 7 0 0 0 17.9 15" /></>,
-    eye: <><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></>,
-    eyeOff: <><path d="m3 3 18 18" /><path d="M10.6 6.2A11.6 11.6 0 0 1 12 6c6.5 0 10 6 10 6a17 17 0 0 1-2.1 2.8M6.5 6.5C3.6 8.2 2 12 2 12s3.5 6 10 6a10 10 0 0 0 4.1-.8" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>,
-    logout: <><path d="M10 17l5-5-5-5" /><path d="M15 12H3" /><path d="M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4" /></>,
-    close: <path d="m6 6 12 12M18 6 6 18" />,
-    share: <><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4" /></>,
-    trash: <><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13" /><path d="M10 11v5M14 11v5" /></>,
-    select: <><rect x="3" y="3" width="18" height="18" rx="5" /><path d="m8 12 2.7 2.7L16.5 9" /></>,
-    more: <><circle cx="12" cy="5" r="1.75" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.75" fill="currentColor" stroke="none" /><circle cx="12" cy="19" r="1.75" fill="currentColor" stroke="none" /></>,
-    archive: <><rect x="3" y="4" width="18" height="4" rx="1" /><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M9 12h6" /></>,
-    volume: <><path d="m11 5-5 4H3v6h3l5 4V5Z" /><path d="M15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14" /></>,
-    volumeOff: <><path d="m11 5-5 4H3v6h3l5 4V5Z" /><path d="m16 9 6 6m0-6-6 6" /></>,
-    bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
-    bellOff: <><path d="m3 3 18 18" /><path d="M18 8a6 6 0 0 0-9.3-5M6.3 6.3A6 6 0 0 0 6 8c0 7-3 7-3 9h14M10 21h4" /></>,
-    install: <><path d="M12 3v12M7 10l5 5 5-5" /><path d="M5 21h14a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2" /></>,
-    edit: <><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3Z" /><path d="M13.5 6.5l4 4" /></>,
-    smile: <><circle cx="12" cy="12" r="9" /><path d="M8 14a4.5 4.5 0 0 0 8 0M8.5 9h.01M15.5 9h.01" /></>,
-    phone: <path d="M7.1 3.5 9.6 8l-2.1 2.1a16.2 16.2 0 0 0 6.4 6.4l2.1-2.1 4.5 2.5-.7 3.1a2 2 0 0 1-2 1.5C9.3 21.5 2.5 14.7 2.5 6.2a2 2 0 0 1 1.5-2Z" />,
-  };
-  return <svg className="glyph" viewBox="0 0 24 24" aria-hidden="true">{paths[name]}</svg>;
+  const Icon = glyphs[name];
+  return <Icon className="glyph" aria-hidden="true" />;
 }
 
 function shortId(id: string) {
@@ -505,7 +491,7 @@ function MessageSendStatus({ state, queuedAt, onRetry }: { state: "queued" | "fa
     return () => window.clearTimeout(timer);
   }, [state, queuedAt]);
   if (state === "failed") return <button type="button" className="message-send-error" onClick={onRetry}
-    aria-label="Не отправлено. Повторить отправку" title="Повторить отправку">!</button>;
+    aria-label="Не отправлено. Повторить отправку" title="Повторить отправку"><RotateCw size={14} aria-hidden="true" /></button>;
   return <span className="message-send-wait">
     {visibleAttempt === queuedAt && <span className="message-send-spinner" role="status" aria-label="Отправляется" />}
   </span>;
@@ -523,10 +509,7 @@ function StatusTicks({ status }: { status: MessageStatus }) {
 
   return (
     <span className={`ticks ${double ? "ticks-double" : ""} ${active ? "ticks-active" : ""}`} data-tooltip={label} aria-label={label}>
-      <svg viewBox={double ? "0 0 17 11" : "0 0 13 11"} aria-hidden="true">
-        {double ? <path d="m1.5 5.7 3 3 6.2-7" /> : null}
-        <path d={double ? "m5.5 5.7 3 3 6.2-7" : "m1.5 5.7 3 3 6.2-7"} />
-      </svg>
+      {double ? <CheckCheck aria-hidden="true" /> : <Check aria-hidden="true" />}
     </span>
   );
 }
@@ -600,7 +583,7 @@ function AnswerBubble({
       } : undefined}
     >
       <div className="message-bubble">
-        {selectionMode ? <span className="message-selection-mark"><Glyph name="select" /></span> : null}
+        {selectionMode ? <span className="message-selection-mark">{selected && <Glyph name="check" />}</span> : null}
         <span className="answer-sender">{answererName}</span>
         <div className="reply-preview">
           <strong>{message.senderName}</strong>
@@ -2199,7 +2182,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
             <span>Диалоги</span>
             <span className="contacts-title-actions">
               <button className="small-icon-button" onClick={() => setShowGroupForm(true)} aria-label="Создать группу" data-tooltip="Создать группу" data-tooltip-position="bottom"><Glyph name="users" /></button>
-              <button className="small-icon-button" onClick={() => setContactFormDefaultId("")} aria-label="Добавить контакт" data-tooltip="Добавить контакт" data-tooltip-position="bottom"><Glyph name="plus" /></button>
+              <button className="small-icon-button" onClick={() => setContactFormDefaultId("")} aria-label="Добавить контакт" data-tooltip="Добавить контакт" data-tooltip-position="bottom"><Glyph name="addContact" /></button>
             </span>
           </div>
           <div className="contact-list">
@@ -2207,9 +2190,11 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
               const { ref, peer, group } = entry;
               const { last, unread } = chatSummaries.get(chatKey(ref)) ?? { last: undefined, unread: 0 };
               const sidebarMenuOpen = sameChat(sidebarActionsChat, ref);
-              const lastText = last && (plainMessage(last.text) || (last.attachments?.length ? "📎 " + last.attachments[0].originalName : ""));
+              const lastText = last && plainMessage(last.text);
+              const attachment = !lastText && last?.attachments?.[0];
+              const summary = lastText || (attachment && attachment.originalName);
               const preview = last
-                ? group ? `${last.fromUserId === user.id ? "Вы" : last.senderName}: ${lastText}` : lastText
+                ? group ? `${last.fromUserId === user.id ? "Вы" : last.senderName}: ${summary ?? ""}` : summary
                 : group ? pluralize(group.members.length, ["участник", "участника", "участников"]) : peer && !peer.saved ? "Не сохранён" : null;
               const openActions = () => {
                 setSelectedMessageIds(null);
@@ -2237,7 +2222,9 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                   <span className="contact-copy">
                     <strong>{entry.name}</strong>
                     {!last && peer?.nickname ? <small className="contact-nickname">@{peer.nickname}</small> : null}
-                    {preview ? <small className="contact-preview"><EmojiText text={preview} /></small> : null}
+                    {preview ? <small className="contact-preview">
+                      {attachment && <Paperclip size={12} aria-hidden="true" />}<EmojiText text={preview} />
+                    </small> : null}
                   </span>
                   <span className="contact-meta">
                     <time className="contact-time">{last ? formatTime(last.sentAt) : ""}</time>
@@ -2302,7 +2289,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
             })}
           </div>
           <div className="sidebar-actions">
-            <button className="add-contact-button" onClick={() => setContactFormDefaultId("")}><Glyph name="plus" /> Новый контакт</button>
+            <button className="add-contact-button" onClick={() => setContactFormDefaultId("")}><Glyph name="addContact" /> Новый контакт</button>
             <button className="add-contact-button" onClick={() => setShowGroupForm(true)}><Glyph name="users" /> Новая группа</button>
           </div>
         </aside>
@@ -2366,7 +2353,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                     aria-label="Настройки звука"
                     data-tooltip="Настройки звука"
                     data-tooltip-position="bottom"
-                  ><Glyph name="settings" /></button> : null}
+                  ><Glyph name="audio" /></button> : null}
                   {selectedPeer ? <button
                     type="button"
                     className="header-icon-button voice-call-button"
@@ -2521,7 +2508,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                         aria-expanded={messageMenu?.id === message.id}
                         onClick={(event) => openMessageMenu(message.id, event.currentTarget.closest(".message-bubble") as HTMLElement, event.currentTarget)}
                       ><Glyph name={localSend ? "more" : "smile"} /></button> : null}
-                      {selectionMode ? <span className="message-selection-mark"><Glyph name="select" /></span> : null}
+                      {selectionMode ? <span className="message-selection-mark">{selected && <Glyph name="check" />}</span> : null}
                       {showSender && <span className="message-sender">{message.senderName}</span>}
                       {message.replyToId && <ReplyPreview reply={message.reply} disabled={selectionMode} onOpen={() => {
                         const id = message.replyToId!;
@@ -2569,8 +2556,8 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
               if (target.localState && target.queuedAt !== undefined) return target.localState === "failed" ? (
                 <div ref={messageMenuRef} className="conversation-actions-popover message-menu" style={messageMenu.style}
                   role="menu" aria-label="Действия с отправкой" onPointerDown={(event) => event.stopPropagation()}>
-                  <button type="button" role="menuitem" onClick={() => handleFailedSend(target.id, "retry")}><Glyph name="refresh" />Повторить отправку</button>
-                  <button type="button" role="menuitem" className="danger" onClick={() => handleFailedSend(target.id, "cancel")}><Glyph name="trash" />Отменить отправку</button>
+                  <button type="button" role="menuitem" onClick={() => handleFailedSend(target.id, "retry")}><Glyph name="retry" />Повторить отправку</button>
+                  <button type="button" role="menuitem" className="danger" onClick={() => handleFailedSend(target.id, "cancel")}><Glyph name="close" />Отменить отправку</button>
                 </div>
               ) : null;
               const editable = target.fromUserId === user.id && (!isDirectMessage(target) || target.kind === "text");
@@ -3113,7 +3100,7 @@ function ConversationPanel({ children, chat, request, busy, sendCooldownSeconds,
           event.currentTarget.closest("form")?.requestSubmit();
         }
       }} data-placeholder={editing ? "Новый текст сообщения…" : kind === "choice" ? "Задайте вопрос…" : "Сообщение…"} />
-      <button className={`send-button ${cooling ? "cooldown" : ""}`} disabled={blocked} aria-label={editing ? "Сохранить изменение" : cooling ? `Отправка будет доступна через ${sendCooldownSeconds} с` : "Отправить"} data-tooltip={editing ? "Сохранить" : cooling ? "Слишком быстро" : "Отправить"}>{editing ? <Glyph name="select" /> : cooling ? <span className="send-countdown" aria-hidden="true">{sendCooldownSeconds}</span> : <Glyph name="send" />}</button>
+      <button className={`send-button ${cooling ? "cooldown" : ""}`} disabled={blocked} aria-label={editing ? "Сохранить изменение" : cooling ? `Отправка будет доступна через ${sendCooldownSeconds} с` : "Отправить"} data-tooltip={editing ? "Сохранить" : cooling ? "Слишком быстро" : "Отправить"}>{editing ? <Glyph name="check" /> : cooling ? <span className="send-countdown" aria-hidden="true">{sendCooldownSeconds}</span> : <Glyph name="send" />}</button>
     </div>
     <AttachmentDrafts key={editing?.id ?? "compose"} draft={activeDraft} disabled={busy}
       editing={editing ? { userId: editing.fromUserId, request, limits } : undefined} />

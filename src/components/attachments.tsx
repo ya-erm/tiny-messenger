@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowRightLeft, ChevronLeft, ChevronRight, Download, File as FileIcon, FileVideo, ImageIcon, ImageOff, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { attachmentPreview, formatFileSize, type AttachmentInfo, type AttachmentLimits } from "@/lib/attachment-types";
 import {imageSource} from "@/lib/image-cache";
@@ -194,7 +195,7 @@ function AttachmentViewer({ name, src, thumbnail, error, onError, onClose, navig
     onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
     <div className="attachment-viewer-bar">
       <strong>{name}</strong>
-      <button type="button" onClick={() => dialog.current?.close()} aria-label="Закрыть предпросмотр">×</button>
+      <button type="button" onClick={() => dialog.current?.close()} aria-label="Закрыть предпросмотр"><X aria-hidden="true" /></button>
     </div>
     {children ?? <div className="image-viewer-stage" data-gallery={gallery ? "" : undefined}
       onTouchStart={(event) => {
@@ -219,10 +220,10 @@ function AttachmentViewer({ name, src, thumbnail, error, onError, onClose, navig
       {loading ? <span className="image-viewer-spinner" role="status" aria-label="Загрузка изображения" /> : null}
       {gallery ? <>
         <button type="button" className="gallery-arrow gallery-prev" aria-label="Предыдущее фото" onClick={() => move(-1)}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+          <ChevronLeft aria-hidden="true" />
         </button>
         <button type="button" className="gallery-arrow gallery-next" aria-label="Следующее фото" onClick={() => move(1)}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+          <ChevronRight aria-hidden="true" />
         </button>
         <span className="gallery-count" aria-live="polite" aria-atomic="true">{gallery.index + 1} из {gallery.count}</span>
       </> : null}
@@ -248,7 +249,7 @@ function useDraftImage(file: File) {
 function DraftImage({ file, onOpen }: { file: File; onOpen: () => void }) {
   const { src, failed, onError } = useDraftImage(file);
   return <button type="button" className="attachment-thumbnail" aria-label={`Открыть ${file.name}`} onClick={onOpen}>
-    {failed ? <span aria-hidden="true">▧</span> : src ? <img src={src} alt="" onError={onError} /> : null}
+    {failed ? <span aria-hidden="true"><ImageOff /></span> : src ? <img src={src} alt="" onError={onError} /> : null}
   </button>;
 }
 
@@ -270,7 +271,7 @@ function OriginalThumbnail({ file, userId, request }: { file: AttachmentInfo; us
     }).catch(() => {});
     return () => { active = false; release?.(); };
   }, [file, userId, request]);
-  return <span className="attachment-thumbnail">{src ? <img src={src} alt="" referrerPolicy="no-referrer" /> : "▧"}</span>;
+  return <span className="attachment-thumbnail">{src ? <img src={src} alt="" referrerPolicy="no-referrer" /> : "<ImageIcon size={36} />"}</span>;
 }
 
 type EditingFiles = { userId: string; request: AttachmentRequest; limits: AttachmentLimits | null };
@@ -319,7 +320,7 @@ export function AttachmentDrafts({ draft, disabled, editing }: { draft: ReturnTy
       <div className="composer-tools">
         {item?.state !== "error" && original && editing ? <ReplaceButton file={original} disabled={disabled || !editing.limits?.enabled}
           onSelect={file => { if (editing.limits) draft.select([file], editing.limits, "file", original.id); }} /> : null}
-        {item ? <AttachmentAction icon="remove" disabled={disabled} onClick={() => draft.remove(item.localId)}
+        {item ? <AttachmentAction icon={original ? "undo" : "remove"} disabled={disabled} onClick={() => draft.remove(item.localId)}
           label={original ? "Отменить замену" : "Убрать"} fileName={original?.originalName ?? item.file.name} />
           : original ? <AttachmentAction icon="remove" disabled={disabled} onClick={() => draft.removeOriginal(original.id)}
             label="Убрать" fileName={original.originalName} /> : null}
@@ -331,17 +332,16 @@ export function AttachmentDrafts({ draft, disabled, editing }: { draft: ReturnTy
 }
 
 function AttachmentAction({ icon, label, fileName, disabled, onClick }: {
-  icon: "replace" | "remove";
+  icon: "replace" | "remove" | "undo";
   label: string;
   fileName: string;
   disabled: boolean;
   onClick: () => void;
 }) {
+  const Icon = { replace: ArrowRightLeft, remove: Trash2, undo: Undo2 }[icon];
   return <button type="button" className={`composer-tool attachment-${icon}`} disabled={disabled} onClick={onClick}
     title={label} aria-label={`${label} ${fileName}`}>
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d={icon === "replace" ? "M5 9h14l-4-4M19 15H5l4 4" : "M6 6l12 12M18 6 6 18"} />
-    </svg>
+    <Icon aria-hidden="true" />
   </button>;
 }
 
@@ -460,7 +460,7 @@ export function AttachmentCard({ file, attachments, request, disabled, meta, use
       <div className="attachment-image-header">
         <div className="attachment-image-title"><strong data-tooltip={file.originalName}>{file.originalName}</strong><small className="attachment-image-size">{formatFileSize(file.size)}</small>{meta}</div>
         <button type="button" className="attachment-download" disabled={disabled || busy} onClick={() => void download()} aria-label={`Скачать ${file.originalName}`} data-tooltip="Скачать">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg>
+          <Download aria-hidden="true" />
         </button>
       </div>
       <button type="button" className="attachment-thumbnail" disabled={disabled || busy} aria-label={`Открыть ${file.originalName}`} data-tooltip="Открыть изображение" onClick={() => void preview()}>
@@ -468,7 +468,7 @@ export function AttachmentCard({ file, attachments, request, disabled, meta, use
       </button>
       {error ? <p className="attachment-error" role="alert">{error}</p> : null}
     </> : <>
-      <span className="attachment-symbol" aria-hidden="true">{file.preview === "video" ? "▷" : "↧"}</span>
+      <span className="attachment-symbol" aria-hidden="true">{file.preview === "video" ? <FileVideo size={26} /> : <FileIcon size={26} />}</span>
       <div className="attachment-copy"><strong data-tooltip={file.originalName}>{file.originalName}</strong><small>{formatFileSize(file.size)}</small><div className="attachment-actions">
         {file.preview ? <button type="button" disabled={disabled || busy} onClick={() => void preview()}>Смотреть видео</button> : null}
         <button type="button" disabled={disabled || busy} onClick={() => void download()}>Скачать</button>

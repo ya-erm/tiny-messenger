@@ -1,5 +1,6 @@
 "use client";
 
+import { ChartColumn, File as FileIcon, Images, Paperclip, Smile } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ReactionPicker } from "@/components/reaction-picker";
 import { formatFileSize, type AttachmentLimits } from "@/lib/attachment-types";
@@ -67,10 +68,10 @@ export function ComposerTools({ limits, fileCount, disabled, editing, allowChoic
     if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); closeWithFocus(); }
   }}>
     <button ref={attachmentButton} type="button" className="composer-tool" aria-label="Прикрепить" aria-haspopup="menu" aria-expanded={open === "attachments"} aria-controls={open === "attachments" ? popupId : undefined} disabled={disabled} onClick={(event) => { focusOnOpen.current = event.detail === 0 || window.matchMedia("(hover: hover) and (pointer: fine)").matches; setOpen(open === "attachments" ? null : "attachments"); }}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 8 10 18a4.243 4.243 0 0 1-6-6L14 2a2.828 2.828 0 0 1 4 4L8 16a1.414 1.414 0 0 1-2-2l9-9" /></svg>
+      <Paperclip aria-hidden="true" />
     </button>
     <button ref={emojiButton} type="button" className="composer-tool" aria-label="Смайлики" aria-haspopup="dialog" aria-expanded={open === "emoji"} aria-controls={open === "emoji" ? popupId : undefined} disabled={disabled} onClick={(event) => { focusOnOpen.current = event.detail === 0 || window.matchMedia("(hover: hover) and (pointer: fine)").matches; setOpen(open === "emoji" ? null : "emoji"); }}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8 14a4.5 4.5 0 0 0 8 0M8.5 9h.01M15.5 9h.01" /></svg>
+      <Smile aria-hidden="true" />
     </button>
     {open === "attachments" ? <div id={popupId} className="composer-popover composer-attachment-menu" style={{ maxHeight: popupHeight }} role="menu" aria-label="Прикрепить к сообщению" onKeyDown={(event) => {
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
@@ -81,9 +82,9 @@ export function ComposerTools({ limits, fileCount, disabled, editing, allowChoic
       const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
       buttons[next].focus({ preventScroll: true });
     }}>
-      <button type="button" role="menuitem" disabled={filesDisabled} onClick={() => choose("media")}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4" /><circle cx="8" cy="8" r="1" /><path d="m3 17 6-6 5 5 3-3 4 4" /></svg><span>Фото или видео<small>Автоматическое сжатие фото</small></span></button>
-      <button type="button" role="menuitem" disabled={filesDisabled} onClick={() => choose("file")}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8Zm0 0v5h5" /></svg><span>Файл<small>Оригинал без сжатия</small></span></button>
-      {!editing ? <button type="button" role="menuitem" disabled={disabled || !allowChoice} onClick={() => { setOpen(null); onPoll(); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10m7 10V4m7 16v-7" /></svg><span>Опрос<small>{allowChoice ? "Два варианта ответа" : "Доступен в личном чате"}</small></span></button> : null}
+      <button type="button" role="menuitem" disabled={filesDisabled} onClick={() => choose("media")}><Images aria-hidden="true" /><span>Фото или видео<small>Автоматическое сжатие фото</small></span></button>
+      <button type="button" role="menuitem" disabled={filesDisabled} onClick={() => choose("file")}><FileIcon aria-hidden="true" /><span>Файл<small>Оригинал без сжатия</small></span></button>
+      {!editing ? <button type="button" role="menuitem" disabled={disabled || !allowChoice} onClick={() => { setOpen(null); onPoll(); }}><ChartColumn aria-hidden="true" /><span>Опрос<small>{allowChoice ? "Два варианта ответа" : "Доступен в личном чате"}</small></span></button> : null}
       <small className="composer-file-limit">{limits?.enabled ? `До ${formatFileSize(limits.maxFileBytes)} · ${limits.maxFilesPerMessage} файла` : "Прикрепление файлов недоступно"}</small>
     </div> : null}
     {open === "emoji" ? <div id={popupId} className="composer-popover composer-emoji" style={{ maxHeight: popupHeight }} role="dialog" aria-label="Выбрать смайлик"><ReactionPicker mode="insert" disabled={disabled} onSelect={(emoji) => { if (onEmoji(emoji)) setOpen(null); }} /></div> : null}

@@ -1,13 +1,11 @@
+import { Quote } from "lucide-react";
 import { useEffect, useState, type RefObject } from "react";
 import type { MessageReply } from "@/lib/types";
 import { plainMessage } from "@/lib/message-format";
 import { EmojiText } from "./emoji";
 
 export function QuoteIcon() {
-  return <svg className="glyph" viewBox="0 0 24 24" aria-hidden="true">
-    <path fill="currentColor" stroke="none" d="M10.6 4C5.2 5.2 2 9.2 2 14.5A4.5 4.5 0 1 0 6.5 10c.8-1.8 2.4-3.1 4.9-4L10.6 4Z
-      M21.6 4C16.2 5.2 13 9.2 13 14.5a4.5 4.5 0 1 0 4.5-4.5c.8-1.8 2.4-3.1 4.9-4L21.6 4Z" />
-  </svg>;
+  return <Quote className="glyph" aria-hidden="true" />;
 }
 
 export function selectedQuote(stream: HTMLElement) {

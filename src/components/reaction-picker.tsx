@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import type { EmojiMartData } from "@emoji-mart/data";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Emoji } from "@/components/emoji";
@@ -221,7 +222,7 @@ export function ReactionPicker({ ownEmoji, disabled, onSelect, mode = "reaction"
         aria-expanded={expanded}
         aria-controls={expandedId}
         onClick={() => { setExpanded(!expanded); setTool(null); setQuery(""); }}
-      ><svg viewBox="0 0 24 24" aria-hidden="true"><path d={expanded ? "m6 15 6-6 6 6" : "m6 9 6 6 6-6"} /></svg></button>
+      >{expanded ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}</button>
     </div>
     {expanded ? <div id={expandedId} className="reaction-expanded">
       <div className="reaction-catalog-controls" onKeyDown={event => {
@@ -235,7 +236,7 @@ export function ReactionPicker({ ownEmoji, disabled, onSelect, mode = "reaction"
       }}>
         {!tool && <>
           <button ref={searchButton} type="button" className="reaction-search-toggle" aria-label="Поиск эмодзи" onClick={() => setTool("search")}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.75" /><path d="m16 16 5 5" /></svg>
+            <Search aria-hidden="true" />
           </button>
           <select aria-label="Категория эмодзи" value={category} onChange={event => jumpTo(event.target.value)}>
             {groups.map(({ id }) => <option key={id} value={id}>{CATEGORY_LABELS[id] ?? id}</option>)}
@@ -267,7 +268,7 @@ export function ReactionPicker({ ownEmoji, disabled, onSelect, mode = "reaction"
           </button>)}
         </div>}
         {tool && <button type="button" aria-label={tool === "search" ? "Закрыть поиск" : "Закрыть выбор оттенка"} onClick={closeTool}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          <X aria-hidden="true" />
         </button>}
       </div>
       <div ref={grid} className="reaction-grid" role="group" aria-label="Все эмодзи" hidden={searching} onScroll={syncCategory}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { AudioLines, Mic, MicOff, PhoneOff, PhoneIncoming, Volume2, VolumeX } from "lucide-react";
 import { fetchChannel } from "@/lib/client-transport";
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -74,16 +75,14 @@ const SILENT_ACK_ERRORS = new Set([
   "future_revision",
 ]);
 
-function VoiceControlIcon({ name }: { name: "microphone" | "microphoneOff" | "volume" | "volumeOff" | "settings" | "hangUp" }) {
-  const paths = {
-    microphone: <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" /></>,
-    microphoneOff: <><path d="M9 9V6a3 3 0 0 1 5.8-1M15 10.5V11a3 3 0 0 1-4.8 2.4M5 11a7 7 0 0 0 11.7 5.2M19 11a7 7 0 0 1-.5 2.6M12 18v3M9 21h6M3 3l18 18" /></>,
-    volume: <><path d="M5 9H2v6h3l5 4V5L5 9Z" /><path d="M14 9a4 4 0 0 1 0 6M17 6a8 8 0 0 1 0 12" /></>,
-    volumeOff: <><path d="M5 9H2v6h3l5 4V5L5 9ZM15 10l5 5M20 10l-5 5" /></>,
-    settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21h-4v-.1A1.7 1.7 0 0 0 8.6 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3v-4h.1A1.7 1.7 0 0 0 4.6 8.6a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h4v.1A1.7 1.7 0 0 0 15.4 4.6a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.15.38.37.72.66 1 .3.29.69.43 1.1.4h.1v4h-.1c-.41-.03-.8.11-1.1.4-.29.28-.51.62-.66 1Z" /></>,
-    hangUp: <path d="M5.6 15.8c4.3-3 8.5-3 12.8 0M7.2 14.8l-1.7 4.1-3.2-1.3.7-3a2 2 0 0 1 1-1.3c5.3-3.3 10.7-3.3 16 0a2 2 0 0 1 1 1.3l.7 3-3.2 1.3-1.7-4.1" />,
-  };
-  return <svg className="voice-control-icon" viewBox="0 0 24 24" aria-hidden="true">{paths[name]}</svg>;
+const voiceIcons = {
+  microphone: Mic, microphoneOff: MicOff, volume: Volume2, volumeOff: VolumeX,
+  settings: AudioLines, hangUp: PhoneOff,
+};
+
+function VoiceControlIcon({ name }: { name: keyof typeof voiceIcons }) {
+  const Icon = voiceIcons[name];
+  return <Icon className="voice-control-icon" aria-hidden="true" />;
 }
 
 function VoicePeerAvatar({ peer, connected }: { peer: VoicePeer; connected: boolean }) {
@@ -791,7 +790,7 @@ export function VoiceExperienceUi({ voice }: { voice: VoiceExperienceController 
     </aside> : null}
     {voice.invitation && !voice.session ? <div className="voice-overlay" role="dialog" aria-modal="true" aria-labelledby="voice-invite-title">
       <section className="voice-card">
-        <span className="voice-rings" aria-hidden="true">◉</span>
+        <span className="voice-rings" aria-hidden="true"><PhoneIncoming /></span>
         <h2 id="voice-invite-title">{voice.invitation.peerName} зовёт в голосовой чат</h2>
         <p>Комната останется доступной для повторного входа, пока в ней находится один из вас.</p>
         <div className="voice-card-actions">

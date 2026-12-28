@@ -236,7 +236,7 @@ try {
     };
     const save = page.getByRole("button", { name: "Сохранить изменение" });
     const ready = page.locator('.attachment-draft[data-state="ready"]');
-    const positions = () => page.locator(".composer-line, .send-button, .attachment-draft, .attachment-replace, .attachment-remove").evaluateAll(elements =>
+    const positions = () => page.locator(".composer-line, .send-button, .attachment-draft, .attachment-replace, .attachment-remove, .attachment-undo").evaluateAll(elements =>
       elements.map(element => {
         const { x, y, width, height } = element.getBoundingClientRect();
         return [x, y, width, height];
@@ -247,7 +247,9 @@ try {
     await replace("note.txt", documentFile);
     await ready.waitFor();
     discarded.push(uploads.at(-1).clientRequestId);
-    await page.getByRole("button", { name: "Отменить замену note.txt" }).click();
+    const undo = page.getByRole("button", { name: "Отменить замену note.txt" });
+    assert.ok(await undo.locator("svg[aria-hidden=true]").isVisible());
+    await undo.click();
     await ready.waitFor({ state: "detached" });
     await replace("note.txt", documentFile);
     await ready.waitFor();

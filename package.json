@@ -1,6 +1,6 @@
 {
   "name": "esp32-messenger",
-  "version": "0.19.30",
+  "version": "0.19.31",
   "private": true,
   "packageManager": "pnpm@9.15.0",
   "scripts": {
@@ -33,6 +33,7 @@
     "@smithy/node-http-handler": "4.14.2",
     "better-sqlite3": "^13.0.3",
     "emoji-regex": "^11.0.0",
+    "lucide-react": "^1.96.0",
     "next": "16.3.0",
     "prisma": "7",
     "prosemirror-commands": "1.7.3",
