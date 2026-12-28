@@ -39,6 +39,7 @@ try {
     };
     const header = page.locator(".conversation-header");
     const actions = header.getByRole("button", { name: "Действия с диалогом" });
+    const add = page.getByRole("menuitem", { name: "Добавить контакт", exact: true });
     const dialog = page.locator(".contact-name-card");
     const input = dialog.locator("input");
     const save = async (alias, expected) => {
@@ -66,6 +67,7 @@ try {
     assert.equal(await header.getByRole("button", { name: "Добавить в контакты" }).count(), 0);
     await actions.click();
     await shot("contact-menu");
+    assert.equal(await add.count(), 0);
     const edit = page.getByRole("menuitem", { name: "Редактировать контакт" });
     await edit.click();
     assert.equal(await input.inputValue(), "Боря из мастерской");
@@ -92,6 +94,7 @@ try {
     const rowMenu = name => page.getByRole("button", { name: "Действия с диалогом " + name, exact: true });
     await rowMenu("Борис").click();
     await shot("contact-row-menu");
+    assert.equal(await add.count(), 0);
     await edit.click();
     assert.equal(await input.getAttribute("placeholder"), "Борис");
     await input.fill("Боря");
@@ -125,6 +128,19 @@ try {
     assert.equal(await edit.count(), 0);
     assert.equal(await remove.count(), 0);
     assert.deepEqual((await api("contacts", undefined, me.token)).contacts.map(item => item.userId), [another.user.id]);
+    await add.click();
+    assert.equal(await input.getAttribute("placeholder"), "Борис");
+    await dialog.getByRole("button", { name: "Закрыть" }).click();
+    if (await header.locator(".mobile-back").isVisible()) await header.locator(".mobile-back").click();
+    await rowMenu("Борис").click();
+    assert.equal(await edit.count(), 0);
+    await shot("contact-row-add");
+    await add.click();
+    assert.equal(await input.getAttribute("placeholder"), "Борис");
+    await save("Боря", "Боря");
+    await actions.click();
+    await edit.waitFor();
+    assert.equal(await add.count(), 0);
     await page.close();
     console.log("Contact name, owner isolation, reset, sound, sidebar and removal passed", width);
   }

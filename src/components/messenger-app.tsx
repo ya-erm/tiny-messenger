@@ -1789,6 +1789,19 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
     }
   }
 
+  function contactMenuItem(peer: Peer) {
+    return (
+      <button type="button" role="menuitem" onClick={() => {
+        setSidebarActionsChat(null);
+        setShowConversationActions(false);
+        setContactForm(peer);
+      }}>
+        <Glyph name={peer.saved ? "edit" : "addContact"} />
+        {peer.saved ? "Редактировать контакт" : "Добавить контакт"}
+      </button>
+    );
+  }
+
   async function addContact(identifier: string, alias?: string) {
     setBusy(true);
     try {
@@ -2287,12 +2300,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                   <span className="contact-row-actions-chip"><Glyph name="more" /></span>
                 </button>
                 {sidebarMenuOpen ? <div className="conversation-actions-popover contact-row-actions-popover" role="menu">
-                  {peer?.saved && <button type="button" role="menuitem" onClick={() => {
-                    setSidebarActionsChat(null);
-                    setContactForm(peer);
-                  }}>
-                    <Glyph name="edit" />Редактировать контакт
-                  </button>}
+                  {peer && contactMenuItem(peer)}
                   <button type="button" role="menuitem" disabled={!last} onClick={() => {
                     setSidebarActionsChat(null);
                     setSelectedChat(ref);
@@ -2427,12 +2435,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
                       <Glyph name="more" />
                     </button>
                     {showConversationActions ? <div className="conversation-actions-popover" role="menu">
-                      {selectedPeer?.saved && <button type="button" role="menuitem" onClick={() => {
-                        setShowConversationActions(false);
-                        setContactForm(selectedPeer);
-                      }}>
-                        <Glyph name="edit" />Редактировать контакт
-                      </button>}
+                      {selectedPeer && contactMenuItem(selectedPeer)}
                       {selectedPeer && <button type="button" role="menuitem" disabled={voice.setupBusy} onClick={() => {
                         setShowConversationActions(false);
                         voice.openSetup();
