@@ -7,7 +7,7 @@ import { read, write } from "@/lib/db";
 import { parseMutation } from "@/lib/mutations/protocol";
 import { operationFromChange, ingestLocalRows } from "./row-store";
 import { applyPeerEvents } from "./apply";
-import { publishToTarget } from "../../../scripts/replication-bus/delivery.mjs";
+import { publishFromReplica } from "../../../scripts/replication-bus/delivery.mjs";
 import { replicationFetch } from "../../../scripts/replication-bus/http.mjs";
 import { createBusTransport } from "../../../scripts/replication-bus/transport.mjs";
 import { makeBusFrame, parseBusFrame, BUS_BATCH, busHealth } from "../../../scripts/replication-bus/format.mjs";
@@ -79,7 +79,7 @@ async function publish() {
       const frames=[];
       for(let index=0;index<events.length;index+=BUS_BATCH)frames.push(makeBusFrame(config.installationId,target.installationId,"events",randomUUID(),{events:events.slice(index,index+BUS_BATCH)}));
       for(let index=0;index<frames.length;index+=10){
-        const delivery=await publishToTarget(transport,target,frames.slice(index,index+10));
+        const delivery=await publishFromReplica(config,transport,target,frames.slice(index,index+10));
         if(delivery.route==="direct")health.confirmedAt=Date.now();
       }
     }

@@ -1,3 +1,5 @@
+import { replicationFetch } from "./http.mjs";
+
 // HTTP acknowledgements are issued only after the receiving replica commits.
 export async function publishDirect(target, frames, fetcher = fetch) {
   const url = new URL(target.url);
@@ -20,6 +22,30 @@ export async function publishDirect(target, frames, fetcher = fetch) {
     const result = await response.json();
     if (result.ok !== true || result.data?.processed !== 1) throw Error("Invalid direct replication acknowledgement");
   }
+}
+
+// Both the listener and the journal must use the same route while the
+// destination queue has no consumer. Never acknowledge a parked queue write.
+export function publishFromReplica(config, transport, target, frames) {
+  if (process.env.TM_JOURNAL_ONLY_PEER !== target.installationId) {
+    return publishToTarget(transport, target, frames);
+  }
+  return publishWithJournal(target, frames, fetch, config.httpsProxy ? replicationFetch(config.httpsProxy) : undefined);
+}
+
+export async function publishWithJournal(target, frames, primary, alternate) {
+  if (!target.direct) throw Error("Journal delivery requires a direct endpoint");
+  for (const frame of frames) {
+    try {
+      await publishDirect(target.direct, [frame], primary);
+    } catch (error) {
+      if (!alternate) throw error;
+      // Retry only the unconfirmed frame. A second failure must reach
+      // publishLocalBus so its persisted checkpoint stays unchanged.
+      await publishDirect(target.direct, [frame], alternate);
+    }
+  }
+  return { route: frames.length ? "direct" : "none" };
 }
 
 // A lost HTTP response may replay the same frame through the broker.

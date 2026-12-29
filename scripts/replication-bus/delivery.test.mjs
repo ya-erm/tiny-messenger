@@ -1,9 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {publishToTarget} from './delivery.mjs';
+import {publishToTarget,publishWithJournal,publishFromReplica} from './delivery.mjs';
 import {busHealth,busProbeInterval,isBusHealthy,makeBusFrame} from './format.mjs';
 const target={installationId:'cloud',address:'https://broker.example/inbox',direct:{url:'https://api.example/events',secret:'x'.repeat(64)}};
 const frames=[makeBusFrame('vps','cloud','events','packet-1',{events:[{type:'mutation',operation:{operationId:'stable-id'}}]})];
+test('proxy retries only unconfirmed frames and must return a commit acknowledgement',async()=>{
+ const batch=[...frames,{...frames[0],id:'packet-2'}], retried=[];
+ const ok=()=>Response.json({ok:true,data:{processed:1}});
+ const primary=async(_,init)=>JSON.parse(init.body).id==='packet-1'?ok():new Response(null,{status:503});
+ const result=await publishWithJournal(target,batch,primary,async(url,init)=>{
+   assert.equal(String(url),target.direct.url);
+   retried.push(JSON.parse(init.body));return ok();
+ });
+ assert.equal(result.route,'direct');assert.deepEqual(retried,[batch[1]]);
+ await assert.rejects(publishWithJournal(target,batch,primary,async()=>Response.json({ok:true,data:{processed:0}})),/acknowledgement/);
+ await assert.rejects(publishWithJournal(target,batch,primary,async()=>{throw Error('proxy down');}),/proxy down/);
+});
+test('a paused queue never accepts a probe, even with missing direct settings',async()=>{
+ const old=process.env.TM_JOURNAL_ONLY_PEER;
+ try{
+   process.env.TM_JOURNAL_ONLY_PEER=target.installationId;
+   let calls=0;
+   const transport={publish:async()=>calls++};
+   const ping=[makeBusFrame('vps','cloud','ping','probe')];
+   await assert.rejects(publishFromReplica({},transport,{...target,direct:undefined},ping),/direct endpoint/);
+   assert.equal(calls,0);
+   await publishFromReplica({},transport,{installationId:'other',address:target.address},frames);
+   assert.equal(calls,1);
+ }finally{if(old===undefined)delete process.env.TM_JOURNAL_ONLY_PEER;else process.env.TM_JOURNAL_ONLY_PEER=old;}
+});
 test('direct delivery carries the existing envelope and acknowledges durable processing',async()=>{
  let requests=0;
  const result=await publishToTarget({publish:async()=>{throw Error('Broker should not be used');}},target,frames,async(url,init)=>{

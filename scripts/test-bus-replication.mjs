@@ -1,11 +1,13 @@
 // Always use a disposable database, even if invoked in a production checkout.
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 const directory = mkdtempSync(tmpdir() + "/tm-replication-db-");
 const env = { ...process.env, NODE_ENV: "test", DATABASE_URL: "file:" + directory + "/test.db" };
 const register = `import { register } from 'node:module'; register(${JSON.stringify(new URL("./tasks-test-loader.mjs", import.meta.url).href)});`;
 try {
+  delete env.TM_JOURNAL_ONLY_PEER;
+  writeFileSync(directory + "/test.db", "", { flag: "wx", mode: 0o600 });
   for (const args of [["node_modules/prisma/build/index.js", "migrate", "deploy"], ["--conditions=react-server", "--import", `data:text/javascript,${encodeURIComponent(register)}`, "scripts/bus-replication-verify.mts"]]) {
     const result = spawnSync(process.execPath, args, { env, stdio: "inherit", timeout: 180_000 });
     if (result.error) throw result.error;

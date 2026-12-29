@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { replicationFetch } from "./http.mjs";
 import { createBusTransport } from "./transport.mjs";
-import { publishToTarget } from "./delivery.mjs";
+import { publishFromReplica } from "./delivery.mjs";
 import { makeBusFrame, busHealth, busProbeInterval } from "./format.mjs";
 export function startBusListener(upstream) {
   if(!process.env.TM_REPLICATION_CONFIG)return()=>{};
@@ -18,7 +18,7 @@ export function startBusListener(upstream) {
       if(health.probeAt>health.confirmedAt&&now-health.probeAt>30000)health.failedAt=Math.max(health.failedAt,health.probeAt);
       if(!force&&now-Math.max(health.probeAt,health.confirmedAt)<busProbeInterval(now))return;
       probing=true;health.probeAt=now;
-      try{for(const target of config.bus.targets)await publishToTarget(transport,target,[makeBusFrame(config.installationId,target.installationId,"ping",randomUUID())]);}
+      try{for(const target of config.bus.targets)await publishFromReplica(config,transport,target,[makeBusFrame(config.installationId,target.installationId,"ping",randomUUID())]);}
       catch{health.failedAt=Date.now();}
       finally{probing=false;}
     };

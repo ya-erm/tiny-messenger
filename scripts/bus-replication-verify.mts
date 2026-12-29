@@ -91,5 +91,21 @@ try{
  const fallback=creation("HTTP outage with queue reserve");await write(tx=>acceptMutation(tx,fallback,users[0]));await publishLocalBus();
  assert.ok(queues.get(directTarget.address)!.length>0);await deliverCloud();
  assert.equal((await cloud.message(users[1],fallback.message.id)).text,fallback.message.text);
+ process.env.TM_JOURNAL_ONLY_PEER=directTarget.installationId;
+ const pending=creation("Restart during direct outage");
+ await write(tx=>acceptMutation(tx,pending,users[0]));
+ const checkpoint=async()=>JSON.parse((await read(db=>db.replicationState.findUniqueOrThrow({where:{key:"bus:outgoing"}}))).body);
+ const prior=await checkpoint();
+ assert.equal((await publishLocalBus() as any).error,"publish_failed");
+ const saved=await checkpoint();
+ assert.equal(saved.native,prior.native);assert.equal(saved.rows,prior.rows);
+ assert.ok(saved.retryAt>0);assert.equal(queues.get(directTarget.address)!.length,0);
+ await prisma.$disconnect();
+ directUnavailable=false;
+ await write(tx=>tx.replicationState.update({where:{key:"bus:outgoing"},data:{body:JSON.stringify({...saved,retryAt:0})}}));
+ await publishLocalBus();
+ assert.ok((await checkpoint()).native>prior.native);
+ assert.equal((await cloud.snapshot(users[1])).messages.filter(m=>m.id===pending.message.id).length,1);
+ assert.equal(queues.get(directTarget.address)!.length,0);
  console.log(JSON.stringify({deviceTelemetryOverBus:true,directDataBothDirections:true,richEntitiesOverBus:true,noHttpPullForDelivery:true,noEcho:true,roundTripHealth:true,rareCatchupWhenHealthy:true,fallbackOnBusFailure:true,lostPublishResponseDeduplicated:true,directHttpPreferred:true,queueFallbackOnHttpFailure:true}));
 }finally{globalThis.fetch=originalFetch;Object.assign(busHealth(),{listenerAt:0,confirmedAt:0,failedAt:0});await prisma.$disconnect();await rm(temporary,{recursive:true,force:true});}
