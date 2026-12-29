@@ -1,6 +1,7 @@
 "use client";
 import { Bell } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { currentCredential, fetchChannel } from "@/lib/client-transport";
 import type { adminPushHistory, adminSubscriptions } from "@/lib/push-history";
 import type { AdminRange } from "@/lib/admin/time";
@@ -60,68 +61,133 @@ export function SubscriptionList({ subscriptions, date }: {
 }
 
 const kinds: Record<string, string> = {message_summary: "Сообщения", message: "Сообщение", voice_invite: "Звонок", test: "Тест", answer: "Ответ"};
-const labels: Record<string, string> = {sent: "Отправка", accepted: "Принято сервисом", failed: "Ошибка отправки",
+const labels: Record<string, string> = {response: "Ответ сервиса", display: "Показ", sent: "Отправка", accepted: "Принято сервисом", failed: "Ошибка отправки",
   expired: "Подписка истекла", received: "Получено", shown: "Показано", shown_silent: "Тихий показ", show_failed: "Ошибка показа"};
 
 function stages(a: Attempt) {
   return [
     {at: a.sentAt, type: "sent"},
-    ...(a.result && a.responseAt ? [{at: a.responseAt, type: a.result}] : []),
-    ...(a.receivedAt ? [{at: a.receivedAt, type: "received"}] : []),
-    ...(a.display && a.displayAt ? [{at: a.displayAt, type: a.display}] : []),
+    {at: a.responseAt, type: a.result || "response"},
+    {at: a.receivedAt, type: "received"},
+    {at: a.displayAt, type: a.display || "display"},
   ];
+}
+
+type Cluster = {position: number; attempts: Set<Attempt>; types: Set<string>};
+
+function clusters(attempts: Attempt[], from: number, to: number, width: number) {
+  const marks = attempts.flatMap(attempt => stages(attempt).flatMap(({at, type}) => {
+    if (!at) return [];
+    const position = (Date.parse(at) - from) / Math.max(1, to - from);
+    return position >= 0 && position <= 1 ? [{position, type, attempt}] : [];
+  })).sort((a, b) => a.position - b.position);
+  const groups: Cluster[] = [];
+  for (const mark of marks) {
+    let group = groups.at(-1);
+    if (!group || (mark.position - group.position) * width >= 32) {
+      group = {position: mark.position, attempts: new Set(), types: new Set()};
+      groups.push(group);
+    }
+    group.attempts.add(mark.attempt);
+    group.types.add(mark.type);
+  }
+  return {groups, total: new Set(marks.map(mark => mark.attempt)).size};
+}
+
+function PushMarker({group, clock}: {group: Cluster; clock: Intl.DateTimeFormat}) {
+  const button = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const attempts = [...group.attempts];
+  const failure = ["failed", "expired", "show_failed"].some(type => group.types.has(type));
+  function show() {
+    clearTimeout(timer.current);
+    setOpen(true);
+  }
+  function leave() {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setOpen(false), 140);
+  }
+  useLayoutEffect(() => {
+    const anchor = button.current, popup = card.current;
+    if (!open || !anchor || !popup) return;
+    const rect = anchor.getBoundingClientRect();
+    const below = window.innerHeight - rect.bottom - 16, above = rect.top - 16;
+    const down = below >= popup.offsetHeight || below >= above;
+    popup.style.maxHeight = Math.min(340, Math.max(above, below)) + "px";
+    popup.style.left = Math.max(8, Math.min(rect.left + rect.width / 2 - popup.offsetWidth / 2,
+      window.innerWidth - popup.offsetWidth - 8)) + "px";
+    popup.style.top = (down ? rect.bottom + 8 : rect.top - popup.offsetHeight - 8) + "px";
+    const dismiss = (event: Event) => {
+      if (event.target instanceof Node && (popup.contains(event.target) || anchor.contains(event.target))) return;
+      setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+      if (document.activeElement !== anchor || popup.scrollHeight <= popup.clientHeight) return;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        popup.scrollBy(0, event.key === "ArrowDown" ? 80 : -80);
+      }
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("scroll", dismiss, true);
+    window.addEventListener("resize", dismiss);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      clearTimeout(timer.current);
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("scroll", dismiss, true);
+      window.removeEventListener("resize", dismiss);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return <>
+    <button ref={button} type="button" className="admin-push-marker"
+      style={{left: "clamp(3px, " + group.position * 100 + "%, 100% - 3px)"}}
+      aria-label={"Пуши · " + attempts.length + " · " + clock.format(new Date(attempts[0].sentAt))}
+      aria-describedby={open ? id : undefined} aria-expanded={open}
+      onPointerEnter={event => { if (event.pointerType === "mouse") show(); }}
+      onPointerLeave={event => { if (event.pointerType === "mouse") leave(); }}
+      onFocus={show} onBlur={leave} onClick={show}>
+      {attempts.length > 1 ? <b className={failure ? "failed" : ""}>{attempts.length}</b> :
+        stages(attempts[0]).filter(s => group.types.has(s.type)).map(s => <i key={s.type} className={s.type}/>)}
+    </button>
+    {open && createPortal(<div className="admin-push-details" id={id} role="tooltip" ref={card}
+      onPointerEnter={show} onPointerLeave={event => { if (event.pointerType === "mouse") leave(); }}>
+      {attempts.map((a, index) => <article key={index}>
+        <strong>{kinds[a.kind] || "Пуш"} · {a.provider} · {a.device.slice(0, 6)}</strong>
+        {stages(a).map(({at, type}) => <span key={type}>
+          <i className={at ? type : "missing"}/>{labels[type]}{type === a.result && a.status ? " · HTTP " + a.status : ""}
+          {at ? <time dateTime={at}>{clock.format(new Date(at))}</time> : <em>Нет данных</em>}
+        </span>)}
+      </article>)}
+    </div>, document.body)}
+  </>;
 }
 
 export function PushLane({ row, from, to, timeZone }: {
   row: History["users"][number]; from: number; to: number; timeZone: string;
 }) {
-  const [selected, select] = useState<string>();
-  const clock = new Intl.DateTimeFormat("ru-RU", { timeZone, day: "2-digit", month: "short",
-    hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3 });
-  const format = (at: string) => clock.format(new Date(at));
-  // Separate stages vertically so even a sub-second delivery remains readable at month scale.
-  const lanes = [
-    {label: "Отправка", types: ["sent"]},
-    {label: "Ответ сервиса", types: ["accepted", "expired", "failed"]},
-    {label: "Получение", types: ["received"]},
-    {label: "Показ", types: ["shown", "shown_silent", "show_failed"]},
-  ];
-  const marks = row.attempts.flatMap(attempt => stages(attempt).map(stage => ({
-    ...stage, attempt, position: (Date.parse(stage.at) - from) / Math.max(1, to - from),
-  }))).filter(mark => mark.position >= 0 && mark.position <= 1);
-  if (!marks.length && !row.truncated) return null;
-  let details: Attempt[] = [];
-  const lines = lanes.map(lane => {
-    const groups: (typeof marks)[] = [];
-    for (const mark of marks.filter(m => lane.types.includes(m.type)).sort((a,b) => a.position - b.position)) {
-      const last = groups.at(-1);
-      if (last && mark.position - last[0].position < .05) last.push(mark);
-      else groups.push([mark]);
-    }
-    return <div className="admin-push-line" key={lane.label}><span>{lane.label}</span>
-      {groups.map(group => {
-        const first = group[0], key = lane.label + first.at;
-        const failure = group.some(m => ["expired","failed","show_failed"].includes(m.type));
-        const hint = group.length === 1 ? labels[first.type] + " · " + format(first.at)
-          : lane.label + " · " + group.length + " · " + format(first.at) + " — " + format(group[group.length - 1].at);
-        if (selected === key) details = group.map(m => m.attempt);
-        return <button type="button" key={key} className={failure ? "failed" : first.type}
-          style={{left: (first.position * 100) + "%"}} title={hint} aria-label={hint} aria-expanded={selected === key}
-          onClick={() => select(selected === key ? undefined : key)}>{group.length > 1 ? group.length : failure ? "!" : ""}</button>;
-      })}
-    </div>;
-  });
+  const line = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(480);
+  const clock = useMemo(() => new Intl.DateTimeFormat("ru-RU", { timeZone, day: "2-digit", month: "short",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3 }), [timeZone]);
+  const {groups, total} = useMemo(() => clusters(row.attempts, from, to, width), [row, from, to, width]);
+  useEffect(() => {
+    if (!line.current) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(line.current);
+    return () => observer.disconnect();
+  }, [total]);
+  if (!total && !row.truncated) return null;
   return <section className="admin-push-lane" aria-label="Доставка пушей">
-    <strong><Bell size={12} aria-hidden/> Пуши · {new Set(marks.map(m => m.attempt)).size}</strong>
-    {lines}
-    {details.length > 0 && <div className="admin-push-details">
-      <button type="button" onClick={() => select(undefined)}>Закрыть</button>
-      {details.map((a, index) => <article key={index}>
-        <strong>{kinds[a.kind] || "Пуш"} · {a.provider} · {a.device.slice(0, 6)}</strong>
-        {stages(a).map(({at, type}) => <span key={type}>{labels[type]}{type === a.result && a.status ? " · HTTP " + a.status : ""} <time dateTime={at}>{format(at)}</time></span>)}
-        {!a.display && a.result !== "failed" && a.result !== "expired" && <span>Нет подтверждения показа</span>}
-      </article>)}
-    </div>}
+    <strong><Bell size={12} aria-hidden/> Пуши · {total}</strong>
+    <div className="admin-push-line" ref={line}>
+      {groups.map(group => <PushMarker key={group.position} group={group} clock={clock}/>)}
+    </div>
     {row.truncated && <p>Показаны последние {row.attempts.length} попыток за период.</p>}
   </section>;
 }
