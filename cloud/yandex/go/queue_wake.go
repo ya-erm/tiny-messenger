@@ -49,17 +49,50 @@ func wakeInbox(ctx context.Context, client *http.Client, secret string, origins 
 	return false
 }
 
+type inboxWakeKey struct{}
+
+type inboxWake struct {
+	start time.Time
+	done  chan struct{}
+	ok    bool
+}
+
+func startInboxWake(ctx context.Context, key string) *inboxWake {
+	w := &inboxWake{start: time.Now(), done: make(chan struct{})}
+	go func() {
+		defer close(w.done)
+		w.ok = wakeInbox(ctx, storageHTTP, key, []string{"https://ch-1.api.tm.ya-erm.ru", "https://ch-3.api.tm.ya-erm.ru"})
+	}()
+	return w
+}
+
+// Overlap a cold receive with an authenticated write. An MQTT success
+// cancels any outstanding notification without waiting for its timeout.
+func prepareInbox(ctx context.Context, config M) (context.Context, func()) {
+	key := s(config, "wakeKey")
+	if len(key) < 32 {
+		return ctx, func() {}
+	}
+	child, cancel := context.WithCancel(ctx)
+	w := startInboxWake(child, key)
+	return context.WithValue(ctx, inboxWakeKey{}, w), func() {
+		cancel()
+		<-w.done
+	}
+}
+
 func publishInbox(ctx context.Context, config, target M, frames []M) {
 	key := s(config, "wakeKey")
 	if s(target, "installationId") == "vps-1" && len(key) >= 32 {
 		// Start the receive while YMQ is accepting the batch. Only the YMQ
 		// response can advance the cursor. Join the wake before invocation exit.
-		done := make(chan bool, 1)
-		go func() {
-			done <- wakeInbox(ctx, storageHTTP, key, []string{"https://ch-1.api.tm.ya-erm.ru", "https://ch-3.api.tm.ya-erm.ru"})
-		}()
+		w, _ := ctx.Value(inboxWakeKey{}).(*inboxWake)
+		if w == nil || time.Since(w.start) > 15*time.Second {
+			w = startInboxWake(ctx, key)
+		}
 		defer func() {
-			if !<-done && !deliverMQTT(ctx, target, M{"kind": "wake"}, time.Second) {
+			<-w.done
+			if !w.ok && !deliverMQTT(ctx, target, M{"kind": "wake"}, time.Second) {
 				log.Print("replication inbox wake unconfirmed")
 			}
 		}()

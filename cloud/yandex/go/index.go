@@ -220,6 +220,11 @@ func handleHTTP(ctx context.Context, event, config M, id string, provider func()
 				}
 				invalid("MQTT unavailable")
 			}
+			if s(body, "kind") == "ping" && s(body, "from") == "vps-1" {
+				var finish func()
+				ctx, finish = prepareInbox(ctx, get(config, "bus"))
+				defer finish()
+			}
 			respond(200, provider().consumeFrames(ctx, A{body}))
 			return
 		}
@@ -314,6 +319,11 @@ func handleHTTP(ctx context.Context, event, config M, id string, provider func()
 		parts := strings.Split(path, "/")
 		respond(200, sv.admin(ctx, user, parts[len(parts)-1], query))
 		return
+	}
+	if method == "POST" && contains([]string{"/api/mutations", "/api/messages", "/api/group-messages"}, path) {
+		var finish func()
+		ctx, finish = prepareInbox(ctx, sv.busConfig())
+		defer finish()
 	}
 	data, status := sv.route(ctx, user, body, path, method, headers, query)
 	if contains([]string{"POST", "PATCH", "PUT", "DELETE"}, method) && !contains([]string{"/api/sync", "/api/changes", "/api/auth/session"}, path) {
