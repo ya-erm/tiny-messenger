@@ -44,6 +44,9 @@ func productionConfig() M {
 	}
 	if raw := os.Getenv("TM_BUS_CONFIG"); raw != "" {
 		v["bus"] = decode(raw)
+		if env("TM_INSTALLATION_ID", "yandex-1") == "yandex-1" && get(v, "bus") != nil {
+			get(v, "bus")["wakeKey"] = replicationPeerKey(v, "vps-1")
+		}
 	}
 	return v
 }

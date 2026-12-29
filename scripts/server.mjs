@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { startBusListener } from "./replication-bus/listener.mjs";
+import { handleInboxSignal } from "./replication-bus/wake.mjs";
 import { createServer } from "node:http";
 
 import next from "next";
@@ -52,6 +53,7 @@ const websocket = attachWebSocketTransport(server, {
 });
 
 server.on("request", (request, response) => {
+  if (handleInboxSignal(request, response)) return;
   void handle(request, response).catch((error) => {
     console.error(`Failed to handle ${request.method || "HTTP"} ${request.url || "/"}`, error);
     if (!response.headersSent) response.statusCode = 500;

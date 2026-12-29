@@ -285,7 +285,7 @@ func (sv *Service) consumeFrames(ctx context.Context, inputs A) M {
 		for _, v := range list(config, "targets") {
 			target := m(v)
 			if s(target, "installationId") == s(ping, "from") {
-				publishFrames(ctx, config, s(target, "address"), []M{makeFrame(sv.ID, s(ping, "from"), "pong", s(ping, "id"), M{"pending": b(result, "hasMore")})})
+				publishInbox(ctx, config, target, []M{makeFrame(sv.ID, s(ping, "from"), "pong", s(ping, "id"), M{"pending": b(result, "hasMore")})})
 			}
 		}
 	}

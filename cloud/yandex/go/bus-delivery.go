@@ -30,7 +30,7 @@ func publishTargetFrames(ctx context.Context, config, target M, frames []M) {
 			return
 		}
 	}
-	publishFrames(ctx, config, s(target, "address"), frames)
+	publishInbox(ctx, config, target, frames)
 }
 
 // A failed or partial retry must leave the journal cursor unchanged.
