@@ -3,6 +3,7 @@ import "server-only";
 import webpush from "web-push";
 import { createPushAttempt, logPush, pushContext } from "@/lib/push-log";
 import { endpointId } from "@/lib/push-delivery";
+import { pushProvider, recordPush } from "@/lib/push-history";
 import { read, write } from "@/lib/db";
 import { toPushSubscriptionRecord } from "@/lib/store";
 
@@ -73,6 +74,8 @@ export async function sendPushToUser(userId: string, payload: PushPayload, optio
     const trace = { ...context, attempt, device: endpointId(subscription.endpoint).slice(0, 16),
       provider: subscription.endpoint.startsWith("https://web.push.apple.com/") ? "apple" : "other" };
     logPush("sending", trace);
+    await recordPush(attempt, "sending", undefined, { userId, device: trace.device,
+      provider: pushProvider(subscription.endpoint), kind: payload.kind || "answer" });
     try {
       const response = await webpush.sendNotification(
         {
@@ -85,17 +88,20 @@ export async function sendPushToUser(userId: string, payload: PushPayload, optio
       );
       sent++;
       logPush("accepted", { ...trace, status: response.statusCode });
+      await recordPush(attempt, "accepted", response.statusCode);
     } catch (error) {
       const statusCode = typeof error === "object" && error && "statusCode" in error
         ? Number(error.statusCode)
         : 0;
       if (statusCode === 404 || statusCode === 410) {
         logPush("expired", { ...trace, status: statusCode });
+        await recordPush(attempt, "expired", statusCode);
         expiredEndpoints.push(subscription.endpoint);
         return;
       }
       failed++;
-      console.error(JSON.stringify({ event: "web-push", ...trace, stage: "failed", status: statusCode || "unavailable" }));
+      await recordPush(attempt, "failed", statusCode);
+      console.error(JSON.stringify({ event: "web-push", at: new Date().toISOString(), ...trace, stage: "failed", status: statusCode || "unavailable" }));
     }
   }));
 

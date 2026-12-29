@@ -8,6 +8,7 @@ import {identityStore} from "@/lib/replication/identity";
 import {adminAllowed, adminDevices, adminUsers, adminOptions} from "@/lib/admin/protocol";
 import {issueTokenRecovery} from "@/lib/token-recovery";
 import {assertRateLimit} from "@/lib/rate-limit";
+import {adminPushHistory, adminSubscriptions} from "@/lib/push-history";
 type Context = {params: Promise<{action: string}>};
 export const GET = route<Context>(async (request, {params}) => {
   assertRateLimit(request);
@@ -15,6 +16,13 @@ export const GET = route<Context>(async (request, {params}) => {
   const admin = adminAllowed(user.id, process.env.TM_ADMIN_USER_IDS || "");
   if (action === "access") return ok({admin});
   if (!admin) throw new ApiError(403, "admin_required", "Доступ только для администратора");
+  if (action === "push-subscriptions") return ok(await adminSubscriptions());
+  if (action === "push-history") {
+    const params = new URL(request.url).searchParams;
+    const { range } = adminOptions(params);
+    if (!range) throw new ApiError(422, "missing_range", "Выберите интервал");
+    return ok(await adminPushHistory(timelineUsers(params), range));
+  }
   if(action==="graph")return ok(await read(tx=>adminGraph({...identityStore(tx),adminRows:()=>rootGraphRows(tx),graphGroups:()=>rootGraphGroups(tx)})));
   if (action === "users") {const options=adminOptions(new URL(request.url).searchParams);return ok(await read(tx => adminUsers({...identityStore(tx),adminRows:()=>rootAdminRows(tx)},options)));}
   if(action==="timeline"){const params=new URL(request.url).searchParams,ids=timelineUsers(params),options=adminOptions(params);if(!options.range)throw new ApiError(422,"missing_range","Выберите интервал");return ok(await read(tx=>adminTimeline(identityStore(tx),ids,options.range!)));}

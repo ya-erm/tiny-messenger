@@ -60,6 +60,7 @@ model MutationOperation {
 // correctly and works with SQLite's own date functions.
 
 model User {
+  pushAttempts PushAttempt[]
   id               String  @id
   name             String
   nickname         String? @unique
@@ -261,6 +262,25 @@ model HiddenConversation {
   peer  User @relation("HiddenPeer", fields: [peerId], references: [id], onDelete: Cascade)
 
   @@id([ownerId, peerId])
+}
+
+model PushAttempt {
+  attempt    String @id
+  userId     String
+  device     String
+  provider   String
+  kind       String
+  sentAt     String
+  responseAt String?
+  status     Int?
+  result     String?
+  receivedAt String?
+  displayAt  String?
+  display    String?
+  user       User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, sentAt])
+  @@index([sentAt])
 }
 
 model PushSubscription {
