@@ -1,0 +1,13 @@
+[Unit]
+Description=Keep current and previous Tiny Messenger releases on VPS-2
+After=tiny-messenger-vm2.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /usr/local/libexec/retain-vm2-releases.py --apply
+Nice=19
+IOSchedulingClass=idle
+TimeoutStartSec=30min
+NoNewPrivileges=yes
+ProtectSystem=full
+UMask=0077

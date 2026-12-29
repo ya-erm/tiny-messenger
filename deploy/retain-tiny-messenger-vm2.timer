@@ -1,0 +1,9 @@
+[Unit]
+Description=Check Tiny Messenger releases daily on VPS-2
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
