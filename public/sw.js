@@ -81,6 +81,19 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
+async function reportPush(receipt, stage) {
+  if (!receipt) return;
+  try {
+    // Static mirrors have no API. Push subscriptions live on VPS 1.
+    const origin = ["tm.ya-erm.ru", "gh.tm.ya-erm.ru", "vm.tm.ya-erm.ru"].includes(self.location.hostname)
+      ? "https://ch-1.api.tm.ya-erm.ru" : self.location.origin;
+    await fetch(origin + "/api/push/receipt", {
+      method: "POST", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(4000),
+      body: JSON.stringify({ receipt, stage }),
+    });
+  } catch { /* Reporting must never delay or suppress a notification. */ }
+}
+
 self.addEventListener("push", (event) => {
   let payload = {};
   try {
@@ -89,12 +102,29 @@ self.addEventListener("push", (event) => {
     payload = { body: event.data?.text() };
   }
 
-  if (payload.kind === "message_summary") {
-    event.waitUntil(self.TMNotificationState.push(payload).then((shown) => shown || self.registration.showNotification("Уведомления обновлены", { tag: "tm-account-state", silent: true, renotify: false })));
-    return;
-  }
+  const { receipt, ...notification } = payload;
+  event.waitUntil(reportPush(receipt, "received"));
+  event.waitUntil(displayPush(notification, receipt));
+});
 
-  event.waitUntil(self.registration.showNotification(payload.title || "Tiny Messenger", {
+async function displayPush(payload, receipt) {
+  try {
+    if (payload.kind === "message_summary") {
+      let quiet = true;
+      const shown = await self.TMNotificationState.push(payload, (silent) => { if (!silent) quiet = false; });
+      if (!shown) await self.registration.showNotification("Уведомления обновлены", { tag: "tm-account-state", silent: true, renotify: false });
+      return reportPush(receipt, quiet ? "shown_silent" : "shown");
+    }
+    await showSinglePush(payload);
+    return reportPush(receipt, "shown");
+  } catch (error) {
+    await reportPush(receipt, "show_failed");
+    throw error;
+  }
+}
+
+function showSinglePush(payload) {
+  return self.registration.showNotification(payload.title || "Tiny Messenger", {
     body: payload.body || "У вас новое сообщение",
     icon: "/icon-192.png",
     badge: "/icon-192.png",
@@ -106,8 +136,8 @@ self.addEventListener("push", (event) => {
       sessionId: payload.sessionId,
       fromUserId: payload.fromUserId,
     },
-  }));
-});
+  });
+}
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();

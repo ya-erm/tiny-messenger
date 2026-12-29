@@ -26,6 +26,7 @@ try {
   run([...loader, "scripts/mutations-verify.mts"]);
   run([...loader, "scripts/mutations-convergence-verify.mts"]);
   run([...loader, "scripts/mutations-restart-verify.mts"]);
+  run([...loader, "scripts/push-verify.mts"]);
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }

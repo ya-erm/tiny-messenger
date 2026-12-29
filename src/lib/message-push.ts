@@ -6,6 +6,7 @@ import { endpointId, parseDeliveryCursor, PUSH_DEVICE_DELAY_MS } from "@/lib/pus
 import { hasPushActivity } from "@/lib/push-activity";
 import { pushConfiguration, sendPushToUser } from "@/lib/push";
 import { plainMessage } from "@/lib/message-format";
+import { logPush, pushContext } from "@/lib/push-log";
 
 
 function shortText(value: string, bytes: number) {
@@ -80,13 +81,18 @@ export async function dispatchMessagePushes() {
       const leaseUntil = new Date(Date.now() + 30_000).toISOString();
       const claimed = await write((tx) => tx.pushNotificationState.updateMany({ where: { userId: job.userId, revision: job.revision, OR: [{ leaseUntil: null }, { leaseUntil: { lt: now } }] }, data: { leaseUntil } }));
       if (!claimed.count) continue;
+      const context = pushContext(job.userId, job.revision);
       try {
         const payload = await messagePushState(job.userId);
         // A concurrent read/new message owns the next dispatch, never clear it.
-        if (payload.revision !== job.revision) continue;
+        if (payload.revision !== job.revision) {
+          logPush("skipped", { ...context, reason: "superseded" });
+          continue;
+        }
         const cursor = parseDeliveryCursor(job.deliveryCursor);
         if (payload.hasAlerts && !Object.values(cursor).some((entry) => entry.sent)
           && hasPushActivity(job.userId) && Date.now() < Date.parse(job.firstPendingAt!) + 30_000) {
+          logPush("deferred", { ...context, reason: "active" });
           await write((tx) => tx.pushNotificationState.updateMany({ where: { userId: job.userId, revision: job.revision }, data: { dueAt: new Date(Math.min(Date.now() + 3000, Date.parse(job.firstPendingAt!) + 30_000)).toISOString() } }));
           continue;
         }
@@ -94,6 +100,7 @@ export async function dispatchMessagePushes() {
         // Safari requires every push to display a notification; foreground sync
         // closes stale cards without creating an irritating all-read status.
         if (!payload.hasAlerts) {
+          if (job.alertAfter) logPush("skipped", { ...context, reason: "no_unread_alerts" });
           await write((tx) => tx.pushNotificationState.updateMany({ where: { userId: job.userId, revision: job.revision }, data: { dueAt: null, firstPendingAt: null, alertAfter: null, attempts: 0, deliveryCursor: "{}", hasNotification: payload.unreadCount > 0 && job.hasNotification } }));
           processed++;
           continue;
@@ -103,13 +110,17 @@ export async function dispatchMessagePushes() {
           select: { endpoint: true },
         }));
         const pending = subscriptions.filter((s) => !cursor[endpointId(s.endpoint)]?.sent);
+        if (!subscriptions.length) logPush("skipped", { ...context, reason: "no_subscription" });
         const target = pending.find((s) => (cursor[endpointId(s.endpoint)]?.retryAt ?? 0) <= Date.now());
         let failed = false;
         if (target) {
           // Recheck ownership/revision immediately before network I/O. A read or
           // new message that wins this CAS owns the next delivery decision.
           const marked = await write((tx) => tx.pushNotificationState.updateMany({ where: { userId: job.userId, revision: job.revision }, data: { hasNotification: true } }));
-          if (!marked.count) continue;
+          if (!marked.count) {
+            logPush("skipped", { ...context, reason: "superseded" });
+            continue;
+          }
           const result = await sendPushToUser(job.userId, { ...payload, silent: false }, { topic: "tm-message-state", endpoint: target.endpoint });
           failed = result.failed > 0;
           cursor[endpointId(target.endpoint)] = failed
@@ -129,7 +140,7 @@ export async function dispatchMessagePushes() {
         processed++;
       } catch {
         await write((tx) => tx.pushNotificationState.updateMany({ where: { userId: job.userId, revision: job.revision }, data: { dueAt: new Date(Date.now() + Math.min(300_000, 15_000 * 2 ** Math.min(job.attempts, 4))).toISOString(), attempts: { increment: 1 } } }));
-        console.error(JSON.stringify({ event: "message-push-dispatch", status: "retry" }));
+        console.error(JSON.stringify({ event: "message-push-dispatch", ...context, status: "retry" }));
       } finally {
         await write((tx) => tx.pushNotificationState.updateMany({ where: { userId: job.userId, leaseUntil }, data: { leaseUntil: null } }));
       }

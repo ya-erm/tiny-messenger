@@ -51,7 +51,7 @@
     }
     return { saved, payload: saved?.payload?.revision > p.revision ? saved.payload : p };
   }
-  async function reconcile(payload, saved, remote, silent) {
+  async function reconcile(payload, saved, remote, silent, onShown) {
     const desired=cards(payload),wanted=new Set(desired.map(m=>m.id));
     const tray=await notifications();
     const own=tray.filter(n=>isMessage(n)&&(!n.data?.userId||n.data.userId===payload.userId));
@@ -63,7 +63,9 @@
       const existing=own.find(n=>n.data?.messageId===message.id);
       const changed=existing&&(existing.title!==safeTitle(message.title)||existing.body!==message.body);
       if((remote&&!seen.has(message.id))||changed) {
-        await showCard(payload,message,Boolean(silent||!message.alert||seen.has(message.id)));
+        const quiet=Boolean(silent||!message.alert||seen.has(message.id));
+        await showCard(payload,message,quiet);
+        onShown?.(quiet);
         seen.add(message.id);shown=true;
       }
     }
@@ -72,6 +74,7 @@
       // status, or quietly refresh a remaining individual unread card.
       if(desired.length) { const last=desired.at(-1);await showCard(payload,last,true);seen.add(last.id); }
       else await showStatus(payload);
+      onShown?.(true);
       shown=true;
     } else if(!remote&&desired.length&&migrated&&own.length&&!shown) {
       // Upgrade a legacy aggregate quietly, without creating cards just because
@@ -81,16 +84,17 @@
     await put(payload.userId,{payload,shownIds:[...seen].slice(-256),shownRevision:shown?payload.revision:saved?.shownRevision});
   }
   self.TMNotificationState = {
-    push: incoming => serial(async () => {
+    push: (incoming, onShown) => serial(async () => {
       if (!valid(incoming)) return false;
       const bound = await get('account');
       if (bound !== undefined && bound !== incoming.userId) {
         await self.registration.showNotification('Уведомления обновлены',{tag:'tm-account-state',silent:true,renotify:false});
+        onShown?.(true);
         return true;
       }
       const {saved,payload}=await current(incoming);
       const silent=Boolean(incoming.silent||payload.revision!==incoming.revision||(saved?.shownRevision??-1)>=payload.revision);
-      await reconcile(payload,saved,true,silent);
+      await reconcile(payload,saved,true,silent,onShown);
       return true;
     }),
     sync: incoming => serial(async () => {

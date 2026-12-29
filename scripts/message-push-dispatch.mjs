@@ -1,5 +1,8 @@
 // Persisted jobs are in SQLite; this loop is only a bounded delivery pump.
 export function startMessagePushDispatch(upstream) {
+  if (!process.env.WEB_PUSH_VAPID_PRIVATE_KEY || !process.env.WEB_PUSH_VAPID_PUBLIC_KEY) {
+    console.warn(JSON.stringify({ event: "push", stage: "disabled", reason: "unconfigured" }));
+  }
   let stopped = false;
   let running = false;
   const tick = async () => {

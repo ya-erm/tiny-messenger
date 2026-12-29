@@ -1,6 +1,8 @@
 import "server-only";
 
 import webpush from "web-push";
+import { createPushAttempt, logPush, pushContext } from "@/lib/push-log";
+import { endpointId } from "@/lib/push-delivery";
 import { read, write } from "@/lib/db";
 import { toPushSubscriptionRecord } from "@/lib/store";
 
@@ -50,37 +52,50 @@ function configureWebPush() {
 }
 
 export async function sendPushToUser(userId: string, payload: PushPayload, options: { topic?: string; endpoint?: string } = {}) {
-  if (!configureWebPush()) return { sent: 0, failed: 0 };
+  const context = { ...pushContext(userId, payload.revision), kind: payload.kind };
+  if (!configureWebPush()) {
+    logPush("skipped", { ...context, reason: "unconfigured" });
+    return { sent: 0, failed: 0 };
+  }
 
   const rows = await read((db) => db.pushSubscription.findMany({ where: { userId, ...(options.endpoint ? { endpoint: options.endpoint } : {}) } }));
   const subscriptions = rows.map(toPushSubscriptionRecord);
-  if (!subscriptions.length) return { sent: 0, failed: 0 };
+  if (!subscriptions.length) {
+    logPush("skipped", { ...context, reason: "no_subscription" });
+    return { sent: 0, failed: 0 };
+  }
   let sent = 0;
   let failed = 0;
 
   const expiredEndpoints: string[] = [];
   await Promise.allSettled(subscriptions.map(async (subscription) => {
+    const { attempt, receipt } = createPushAttempt();
+    const trace = { ...context, attempt, device: endpointId(subscription.endpoint).slice(0, 16),
+      provider: subscription.endpoint.startsWith("https://web.push.apple.com/") ? "apple" : "other" };
+    logPush("sending", trace);
     try {
-      await webpush.sendNotification(
+      const response = await webpush.sendNotification(
         {
           endpoint: subscription.endpoint,
           expirationTime: subscription.expirationTime ?? null,
           keys: subscription.keys,
         },
-        JSON.stringify(payload),
+        JSON.stringify({ ...payload, receipt }),
         { TTL: payload.kind === "message_summary" || payload.kind === "test" ? 60 : 60 * 60, urgency: payload.silent ? "normal" : "high", timeout: 5000, ...(options.topic ? { topic: options.topic } : {}) },
       );
       sent++;
+      logPush("accepted", { ...trace, status: response.statusCode });
     } catch (error) {
       const statusCode = typeof error === "object" && error && "statusCode" in error
         ? Number(error.statusCode)
         : 0;
       if (statusCode === 404 || statusCode === 410) {
+        logPush("expired", { ...trace, status: statusCode });
         expiredEndpoints.push(subscription.endpoint);
         return;
       }
       failed++;
-      console.error(JSON.stringify({ event: "web-push", status: statusCode || "unavailable" }));
+      console.error(JSON.stringify({ event: "web-push", ...trace, stage: "failed", status: statusCode || "unavailable" }));
     }
   }));
 
