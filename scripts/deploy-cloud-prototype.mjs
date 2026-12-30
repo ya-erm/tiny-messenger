@@ -12,7 +12,7 @@ if (!Array.isArray(state.allowedOrigins) || !state.allowedOrigins.length || stat
 })) throw Error("Configure allowedOrigins as explicit HTTPS origins in the private deployment settings");
 const replication = JSON.parse(await readFile(new URL("replication.json", directory), "utf8").catch(() => "null"));
 const localEnvironment = parseEnv(await readFile(new URL("../.env", import.meta.url), "utf8"));
-const accountEnvironment=Object.fromEntries(Object.entries(localEnvironment).filter(([key])=>["TM_ADMIN_USER_IDS","YANDEX_OAUTH_CLIENT_ID","YANDEX_OAUTH_CLIENT_SECRET","TM_WEB_SESSION_SECRET","TM_AUTH_ALLOWED_ORIGINS"].includes(key)));
+const accountEnvironment=Object.fromEntries(Object.entries(localEnvironment).filter(([key])=>["YANDEX_OAUTH_CLIENT_ID","YANDEX_OAUTH_CLIENT_SECRET","TM_WEB_SESSION_SECRET","TM_AUTH_ALLOWED_ORIGINS"].includes(key)));
 const attachmentEnvironment = Object.fromEntries(Object.entries(localEnvironment).filter(([key]) => /^ATTACHMENTS_(?:S3_|MAX_|USER_|UPLOAD_|DOWNLOAD_|UNATTACHED_|DELETE_|CLEANUP_)/.test(key)));
 const eventBus = JSON.parse(await readFile(new URL("bus.json", directory), "utf8").catch(() => "null"));
 const cloudBus = eventBus?.queues?.["yandex-1"] ? { ...eventBus, installationId: "yandex-1", inboxArn: eventBus.queues["yandex-1"].arn,

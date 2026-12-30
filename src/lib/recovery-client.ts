@@ -12,18 +12,6 @@ function recoveryChannels(installationId: string, preferred?: string): ApiChanne
   return channels.sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred));
 }
 
-export function recoveryLinkFromReceipt(receipt: RecoveryLink, responseUrl: string) {
-  const possible = recoveryChannels(receipt.installationId);
-  if (!possible.length) throw Error("Канал восстановления недоступен на этом сайте.");
-  const origin = responseUrl ? new URL(responseUrl).origin : "";
-  const channel = possible.find(candidate => [candidate.origin, candidate.gateway].includes(origin));
-  const params = new URLSearchParams({ u: receipt.userId, i: receipt.installationId, c: receipt.code });
-  if (channel) params.set("ch", channel.id);
-  const url = new URL("/auth/recover/", window.location.origin);
-  url.hash = params.toString();
-  return url.href;
-}
-
 export function parseRecoveryLink(hash: string): RecoveryLink | undefined {
   const params = new URLSearchParams(hash.slice(1));
   const userId = params.get("u") ?? "", installationId = params.get("i") ?? "", code = params.get("c") ?? "";

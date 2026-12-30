@@ -60,7 +60,7 @@ func TestNodeHTTPCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := M{"allowedOrigins": "https://tm.example", "adminIDs": "00000000-0000-4000-8000-000000000001", "peerID": "vps-1"}
+	config := M{"allowedOrigins": "https://tm.example", "peerID": "vps-1"}
 	sv := &Service{Database: db, ID: "test-cloud", Config: config}
 	for i, value := range list(fixture, "steps") {
 		step := m(value)

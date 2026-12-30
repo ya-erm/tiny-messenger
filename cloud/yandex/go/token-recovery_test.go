@@ -6,15 +6,27 @@ import (
 	"time"
 )
 
+func seedRecovery(ctx context.Context, sv *Service, userID string) M {
+	code := sha(uuid())[:43]
+	sv.transaction(ctx, false, func(tx Tx) any {
+		tx.Put("token-recovery", userID, M{
+			"codeHash": sha(code), "generation": sha(s(tx.Get("users", userID), "tokenHash")),
+			"operationId": uuid(), "expiresAt": time.Now().Add(time.Hour).UnixMilli(),
+		})
+		return nil
+	})
+	return M{"userId": userID, "code": code, "installationId": sv.ID}
+}
+
 func TestTokenRecoveryRotationAndReplay(t *testing.T) {
 	ctx := context.Background()
-	adminID, userID := uuid(), uuid()
-	adminToken, oldToken, newToken := randomToken(), randomToken(), randomToken()
-	svc := &Service{Database: newMemoryDB(), ID: "issuer", Config: M{"adminIDs": adminID}}
+	userID := uuid()
+	oldToken, newToken := randomToken(), randomToken()
+	svc := &Service{Database: newMemoryDB(), ID: "issuer"}
 	other := &Service{Database: newMemoryDB(), ID: "another"}
 	seed := func(s *Service) {
 		s.transaction(ctx, false, func(tx Tx) any {
-			for id, token := range map[string]string{adminID: adminToken, userID: oldToken} {
+			for id, token := range map[string]string{userID: oldToken} {
 				tx.Put("users", id, M{"id": id, "name": "Test", "tokenHash": sha(token), "createdAt": now(), "updatedAt": now()})
 				tx.Put("tokens", sha(token), M{"userId": id})
 			}
@@ -31,9 +43,8 @@ func TestTokenRecoveryRotationAndReplay(t *testing.T) {
 			t.Fatalf("Expected error status %d, got %v", status, err)
 		}
 	}
-	expectStatus(403, func() any { return svc.issueTokenRecovery(ctx, oldToken, M{"userId": userID}) })
-	first := svc.issueTokenRecovery(ctx, adminToken, M{"userId": userID})
-	live := svc.issueTokenRecovery(ctx, adminToken, M{"userId": userID})
+	first := seedRecovery(ctx, svc, userID)
+	live := seedRecovery(ctx, svc, userID)
 	if s(live, "installationId") != "issuer" || !recoveryCodeRE.MatchString(s(live, "code")) {
 		t.Fatal("Missing issuing installation or valid code")
 	}
@@ -64,7 +75,7 @@ func TestTokenRecoveryRotationAndReplay(t *testing.T) {
 		t.Fatal("Replicated credential change did not authenticate")
 	}
 
-	expired := svc.issueTokenRecovery(ctx, adminToken, M{"userId": userID})
+	expired := seedRecovery(ctx, svc, userID)
 	svc.transaction(ctx, false, func(tx Tx) any {
 		tx.Put("token-recovery", userID, merge(tx.Get("token-recovery", userID), M{"expiresAt": time.Now().Add(-time.Second).UnixMilli()}))
 		return nil

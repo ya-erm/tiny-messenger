@@ -1,7 +1,6 @@
 import "server-only";
-import { read, write } from "@/lib/db";
+import { write } from "@/lib/db";
 import { endpointId } from "@/lib/push-delivery";
-import type { AdminRange } from "@/lib/admin/time";
 
 export function pushProvider(endpoint: string) {
   if (endpoint.startsWith("https://web.push.apple.com/")) return "Apple";
@@ -33,33 +32,4 @@ export async function recordPush(attempt: string, stage: string, status?: number
   } catch {
     console.error(JSON.stringify({ event: "push-history", attempt, stage, error: "write_failed" }));
   }
-}
-
-export async function adminSubscriptions() {
-  const rows = await read(db => db.pushSubscription.findMany({
-    where: { user: { deactivatedAt: null } },
-    select: { userId: true, endpoint: true, updatedAt: true, lastActiveAt: true },
-    orderBy: { updatedAt: "desc" },
-  }));
-  return { subscriptions: rows.map(({ endpoint, ...row }) => ({
-    ...row, device: endpointId(endpoint).slice(0, 16), provider: pushProvider(endpoint),
-  })) };
-}
-
-export async function adminPushHistory(ids: string[], range: AdminRange) {
-  const interval = { gte: range.from, lte: range.to };
-  const limit = 200;
-  return read(async db => {
-    const users = [];
-    for (const userId of ids) {
-      const attempts = await db.pushAttempt.findMany({
-        where: { userId, OR: [{ sentAt: interval }, { responseAt: interval }, { receivedAt: interval }, { displayAt: interval }] },
-        orderBy: [{ sentAt: "desc" }, { attempt: "desc" }], take: limit + 1,
-        select: { device: true, kind: true, provider: true, sentAt: true, responseAt: true,
-          status: true, result: true, receivedAt: true, displayAt: true, display: true },
-      });
-      users.push({ userId, attempts: attempts.slice(0, limit), truncated: attempts.length > limit });
-    }
-    return { users };
-  });
 }

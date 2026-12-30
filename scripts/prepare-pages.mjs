@@ -14,8 +14,6 @@ await mkdir(path.join(stage,'src/app/auth/oidc/callback'),{recursive:true});
 await cp(path.join(root,'src/app/auth/oidc/callback/page.tsx'),path.join(stage,'src/app/auth/oidc/callback/page.tsx'));
 await mkdir(path.join(stage,'src/app/auth/recover'),{recursive:true});
 await cp(path.join(root,'src/app/auth/recover/page.tsx'),path.join(stage,'src/app/auth/recover/page.tsx'));
-await mkdir(path.join(stage,'src/app/admin'),{recursive:true});
-await cp(path.join(root,'src/app/admin/page.tsx'),path.join(stage,'src/app/admin/page.tsx'));
 await writeFile(path.join(stage,'src/app/page.tsx'),`"use client";
 import {useEffect,useState} from "react";
 import {MessengerApp} from "@/components/messenger-app";

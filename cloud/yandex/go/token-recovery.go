@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
-	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
@@ -14,39 +12,10 @@ import (
 	"time"
 )
 
-const recoveryTTL = time.Hour
-
 var recoveryCodeRE = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 func invalidRecovery() {
 	fail(400, "invalid_recovery", "Ссылка недействительна или истекла. Попросите администратора создать новую.")
-}
-
-func (sv *Service) issueTokenRecovery(ctx context.Context, token string, body M) M {
-	return m(sv.transaction(ctx, false, func(tx Tx) any {
-		admin := sv.authenticateTx(tx, token)
-		if !adminAllowed(s(admin, "id"), s(sv.Config, "adminIDs")) {
-			fail(403, "admin_required", "Доступ только для администратора")
-		}
-		userID := s(body, "userId")
-		if !validUUID(userID) {
-			fail(422, "invalid_user", "Некорректный UUID")
-		}
-		user := tx.Get("users", userID)
-		if user == nil || truth(user["deactivatedAt"]) {
-			fail(404, "user_not_found", "Действующая учётная запись не найдена")
-		}
-		var entropy [32]byte
-		if _, err := rand.Read(entropy[:]); err != nil {
-			panic(err)
-		}
-		code := base64.RawURLEncoding.EncodeToString(entropy[:])
-		expires := time.Now().Add(recoveryTTL).UnixMilli()
-		tx.Put("token-recovery", userID, M{
-			"codeHash": sha(code), "generation": sha(s(user, "tokenHash")), "operationId": uuid(), "expiresAt": expires,
-		})
-		return M{"userId": userID, "code": code, "expiresAt": expires, "installationId": sv.ID}
-	}))
 }
 
 func (sv *Service) redeemTokenRecovery(ctx context.Context, body M) M {

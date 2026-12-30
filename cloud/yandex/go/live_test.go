@@ -89,10 +89,6 @@ func TestLiveYDBAdapterRoundTrip(t *testing.T) {
 		if s(tx.Get(namespace, "one"), "name") != "Привет" || len(tx.Scan(namespace, 5)) != 2 || len(tx.Prefix(namespace, "on", 5)) != 1 || len(tx.Views(namespace, 5)) != 1 || tx.View(namespace, at, "message") == nil || len(tx.Feed(namespace, "0", 5)) != 1 {
 			t.Fatal("adapter round trip mismatch")
 		}
-		rows := tx.(*ydbTx).AdminRows()
-		if len(rows) == 0 {
-			t.Fatal("empty admin projection")
-		}
 		sv := &Service{Database: db, ID: "test-cloud", Config: M{}}
 		r := newRows(tx, sv)
 		user := tx.Get("users", s(config, "userId"))

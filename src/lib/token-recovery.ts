@@ -1,13 +1,11 @@
 import "server-only";
-import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import { ApiError } from "@/lib/api";
 import { NATIVE_TOKEN } from "@/lib/native-token";
 import { hashToken } from "@/lib/auth";
 import { write } from "@/lib/db";
 import { identityStore, recordIdentity } from "@/lib/replication/identity";
-import type { UserRecord } from "@/lib/types";
 
-const RECOVERY_TTL_MS = 60 * 60_000;
 const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const RECOVERY_CODE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -21,32 +19,6 @@ type Recovery = {
 
 function invalidRecovery(): never {
   throw new ApiError(400, "invalid_recovery", "Ссылка недействительна или истекла. Попросите администратора создать новую.");
-}
-
-export function issueTokenRecovery(admin: UserRecord, userId: unknown) {
-  if (typeof userId !== "string" || !USER_ID.test(userId)) {
-    throw new ApiError(422, "invalid_user", "Некорректный UUID");
-  }
-  const code = randomBytes(32).toString("base64url");
-  return write(async tx => {
-    const currentAdmin = await tx.user.findUnique({ where: { id: admin.id } });
-    if (!currentAdmin || currentAdmin.deactivatedAt || currentAdmin.tokenHash !== admin.tokenHash) {
-      throw new ApiError(401, "invalid_token", "Сессия администратора отозвана");
-    }
-    const user = await tx.user.findUnique({ where: { id: userId } });
-    if (!user || user.deactivatedAt) {
-      throw new ApiError(404, "user_not_found", "Действующая учётная запись не найдена");
-    }
-    const expiresAt = Date.now() + RECOVERY_TTL_MS;
-    const recovery: Recovery = {
-      codeHash: hashToken(code),
-      generation: hashToken(user.tokenHash),
-      operationId: randomUUID(),
-      expiresAt,
-    };
-    await identityStore(tx).put("token-recovery", userId, recovery);
-    return { userId, code, expiresAt, installationId: process.env.TM_INSTALLATION_ID || "vps-1" };
-  });
 }
 
 export function parseRecoveryRequest({ userId, code, replacementToken, installationId }: Record<string, unknown>) {

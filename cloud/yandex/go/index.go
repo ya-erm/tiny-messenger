@@ -21,7 +21,7 @@ type Response struct {
 const maxProfileName = 64
 
 var mutationTypes = []string{"message.create", "message.edit", "message.delete", "reaction.set"}
-var capabilities = []string{"personal-text", "edits", "reactions", "deletions", "changes", "native-token", "groups", "quotes", "choices", "attachments", "registration", "contacts-write", "profile-write", "token-rotation", "device-telemetry", "yandex-login", "image-thumbnails", "admin-charts-v4"}
+var capabilities = []string{"personal-text", "edits", "reactions", "deletions", "changes", "native-token", "groups", "quotes", "choices", "attachments", "registration", "contacts-write", "profile-write", "token-rotation", "device-telemetry", "yandex-login", "image-thumbnails"}
 var limits = M{"name": maxProfileName, "nickname": 32, "avatarUrl": 500, "message": 16384, "option": 8, "optionId": 64, "choiceOptionsMin": 2, "choiceOptionsMax": 2, "tokenMin": 8, "tokenMax": 64, "pageSize": 100, "groupName": 40, "groupMembersMax": 50}
 
 func productionConfig() M {
@@ -31,7 +31,7 @@ func productionConfig() M {
 			origins = append(origins, v)
 		}
 	}
-	v := M{"clientId": os.Getenv("YANDEX_OAUTH_CLIENT_ID"), "clientSecret": os.Getenv("YANDEX_OAUTH_CLIENT_SECRET"), "sessionKey": os.Getenv("TM_WEB_SESSION_SECRET"), "origins": toA(origins), "allowedOrigins": os.Getenv("TM_ALLOWED_ORIGINS"), "peerID": env("TM_REPLICATION_PEER", "vps-1"), "replicationSecret": os.Getenv("TM_REPLICATION_SECRET"), "adminIDs": os.Getenv("TM_ADMIN_USER_IDS")}
+	v := M{"clientId": os.Getenv("YANDEX_OAUTH_CLIENT_ID"), "clientSecret": os.Getenv("YANDEX_OAUTH_CLIENT_SECRET"), "sessionKey": os.Getenv("TM_WEB_SESSION_SECRET"), "origins": toA(origins), "allowedOrigins": os.Getenv("TM_ALLOWED_ORIGINS"), "peerID": env("TM_REPLICATION_PEER", "vps-1"), "replicationSecret": os.Getenv("TM_REPLICATION_SECRET")}
 	v["tasksSessionKey"] = os.Getenv("TASKS_INTEGRATION_SECRET")
 	if raw := os.Getenv("TM_RECOVERY_PEERS"); raw != "" {
 		v["recoveryPeers"] = decode(raw)
@@ -261,10 +261,6 @@ func handleHTTP(ctx context.Context, event, config M, id string, provider func()
 	if token == "" {
 		token = headers["x-api-key"]
 	}
-	if path == "/api/admin/token-recovery" && method == "POST" {
-		respond(200, sv.issueTokenRecovery(ctx, token, body))
-		return
-	}
 	if path == "/api/auth/recovery" && method == "POST" {
 		data := sv.recoverThroughInstallation(ctx, headers, body)
 		flush()
@@ -315,11 +311,6 @@ func handleHTTP(ctx context.Context, event, config M, id string, provider func()
 		return
 	}
 	user := sv.authenticate(ctx, token)
-	if strings.HasPrefix(path, "/api/admin/") && method == "GET" {
-		parts := strings.Split(path, "/")
-		respond(200, sv.admin(ctx, user, parts[len(parts)-1], query))
-		return
-	}
 	if method == "POST" && contains([]string{"/api/mutations", "/api/messages", "/api/group-messages"}, path) {
 		var finish func()
 		ctx, finish = prepareInbox(ctx, sv.busConfig())

@@ -26,7 +26,6 @@ test('all-channel checks survive replication, legacy reports and late extras wit
  await b.importTelemetry({...queued.items[0],checks:undefined});await b.importTelemetry(queued.items[0]);await b.importTelemetry(queued.items[0]);
  const state=await right.transaction(tx=>tx.get('device-telemetry',key));assert.equal(state.checkHistory.length,1);assert.deepEqual(state.checkHistory[0].checks,checks);assert.equal(Object.keys(state.current).length,17);assert.equal(state.receipts[0].observation.checks,undefined);
  await b.telemetry(actor,{...observation(actor.id,report.deviceId,2),reason:'heartbeat'});const newer=await right.transaction(tx=>tx.get('device-telemetry',key));assert.deepEqual(newer.checkHistory,state.checkHistory);
- const {adminDevices}=await import('../shared/admin-protocol.mjs');const devices=await right.transaction(tx=>adminDevices(tx,actor.id));assert.deepEqual(devices.devices[0].checkHistory,state.checkHistory);assert.ok(devices.devices[0].events.some(e=>e.id===report.id&&e.checks?.results[0].error==='network'));
  await assert.rejects(b.importTelemetry({...queued.items[0],checks:{...checks,results:[{...checks.results[0],latencyMs:9}]}}),/checks ID conflict/);
 });
 

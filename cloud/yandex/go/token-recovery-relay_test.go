@@ -11,18 +11,18 @@ import (
 
 func TestRecoveryPeerCanCompleteExistingLink(t *testing.T) {
 	ctx := context.Background()
-	adminID, userID := uuid(), uuid()
-	adminToken, oldToken, newToken := randomToken(), randomToken(), randomToken()
+	userID := uuid()
+	oldToken, newToken := randomToken(), randomToken()
 	key := strings.Repeat("p", 32)
-	sv := &Service{Database: newMemoryDB(), ID: "issuer", Config: M{"adminIDs": adminID, "peerKeys": M{"near": key}}}
+	sv := &Service{Database: newMemoryDB(), ID: "issuer", Config: M{"peerKeys": M{"near": key}}}
 	sv.transaction(ctx, false, func(tx Tx) any {
-		for id, token := range map[string]string{adminID: adminToken, userID: oldToken} {
+		for id, token := range map[string]string{userID: oldToken} {
 			tx.Put("users", id, M{"id": id, "name": "Test", "tokenHash": sha(token), "createdAt": now(), "updatedAt": now()})
 			tx.Put("tokens", sha(token), M{"userId": id})
 		}
 		return nil
 	})
-	receipt := sv.issueTokenRecovery(ctx, adminToken, M{"userId": userID})
+	receipt := seedRecovery(ctx, sv, userID)
 	requestBody := M{"userId": userID, "code": receipt["code"], "replacementToken": newToken, "installationId": "issuer"}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var parsed M

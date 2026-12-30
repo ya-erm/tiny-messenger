@@ -3695,13 +3695,6 @@ function SettingsDialog({
   const [tokenError, setTokenError] = useState("");
   const [confirmTokenReset, setConfirmTokenReset] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
-  const [adminAccess, setAdminAccess] = useState(false);
-  useEffect(() => {
-    if (embedded) return;
-    const controller = new AbortController();
-    void request<{admin: boolean}>("/api/admin/access", {signal: controller.signal}).then(data => {if (!controller.signal.aborted) setAdminAccess(data.admin);}).catch(() => {});
-    return () => controller.abort();
-  }, [embedded, request]);
   const [busy, setBusy] = useState(false);
 
   async function updateProfile() {
@@ -3931,7 +3924,6 @@ function SettingsDialog({
           </div>
         </div> : null}
 
-        {view === "profile" && adminAccess ? <div className="settings-section"><a className="notification-help-link" href="/admin/">Администрирование</a></div> : null}
         {view === "profile" && !embedded ? <YandexAccount token={token} userId={user.id} selectedAvatar={avatarUrl} onAvatarAvailable={setYandexAvatarUrl} disabled={busy} onSelectAvatar={(url) => {setAvatarUrl(url);setNotice("Фото Яндекса выбрано. Нажмите «Сохранить», чтобы обновить профиль.");}} /> : null}
         {view === "profile" && !embedded && <OidcAccount token={token} disabled={busy} />}
         {view === "profile" && embedded && <div className="settings-section token-section">

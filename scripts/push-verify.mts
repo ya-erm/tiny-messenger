@@ -7,8 +7,6 @@ import { prisma, write } from "../src/lib/db";
 import { queueMessagePush } from "../src/lib/push-queue";
 import { dispatchMessagePushes } from "../src/lib/message-push";
 import { POST } from "../src/app/api/push/receipt/route";
-import { adminPushHistory, adminSubscriptions } from "../src/lib/push-history";
-import { GET as adminGet } from "../src/app/api/admin/[action]/route";
 import { hashToken } from "../src/lib/auth";
 
 const { publicKey, privateKey } = webpush.generateVAPIDKeys();
@@ -66,29 +64,13 @@ try {
     await Promise.all(work);
   }
   await push(payload);
-  const {subscriptions} = await adminSubscriptions();
-  const sub = subscriptions.find(row => row.userId === userId);
-  assert.equal(sub?.provider, "Apple");
-  assert.ok(!JSON.stringify(sub).includes(endpoint));
-  process.env.TM_ADMIN_USER_IDS = fromUserId;
-  async function adminRequest(token, action, params = "") {
-    return adminGet(new Request("http://localhost/api/admin/" + action + params, {
-      headers: {Authorization: "Bearer " + token},
-    }), {params: Promise.resolve({action})});
-  }
-  for (const action of ["push-subscriptions", "push-history"]) {
-    assert.equal((await adminRequest(userId, action)).status, 403);
-  }
-  assert.equal((await adminRequest(fromUserId, "push-subscriptions")).status, 200);
-  assert.equal((await adminRequest(fromUserId, "push-history")).status, 422);
-  const params = new URLSearchParams({users: userId, from: sentAt, to: new Date(Date.now()+1000).toISOString()});
-  const history = await (await adminRequest(fromUserId, "push-history", "?" + params)).json();
-  const [first] = history.data.users[0].attempts;
-  assert.equal(first.device, sub.device);
+  const first = await prisma.pushAttempt.findUniqueOrThrow({where: {attempt: accepted.attempt}});
+  assert.equal(first.provider, "Apple");
+  assert.equal(first.userId, userId);
   assert.equal(first.status, 201);
   assert.equal(first.display, "shown");
   assert.ok(first.receivedAt && first.displayAt);
-  assert.ok(!JSON.stringify(history).includes(payload.receipt));
+  assert.ok(!JSON.stringify(first).includes(payload.receipt));
   for (const stage of ["sending", "received", "shown"]) assert.ok(events.some(e => e.stage === stage && e.attempt === accepted.attempt));
   await push({ ...payload, silent: true });
   assert.ok(events.some(e => e.stage === "shown_silent"));
@@ -110,10 +92,9 @@ try {
     }
   } finally { console.error = warn; }
   assert.equal(await prisma.pushSubscription.count({ where: { userId } }), 0);
-  const range = {from: sentAt, to: new Date(Date.now()+1000).toISOString()};
-  const [recipient, sender] = (await adminPushHistory([userId,fromUserId],range)).users;
-  assert.deepEqual(recipient.attempts.map(a => a.status).sort(), [201,410,503]);
-  assert.equal(sender.attempts.length, 0);
+  const attempts = await prisma.pushAttempt.findMany({where: {userId}});
+  assert.deepEqual(attempts.map(a => a.status).sort(), [201,410,503]);
+  assert.equal(await prisma.pushAttempt.count({where: {userId: fromUserId}}), 0);
   await write(async tx => {
     await tx.message.updateMany({ where: { toUserId: userId }, data: { receiptStatus: "read" } });
     await queueMessagePush(tx, userId, sentAt);

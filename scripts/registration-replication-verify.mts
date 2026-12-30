@@ -1,4 +1,3 @@
-import {GET as adminGet} from "../src/app/api/admin/[action]/route";
 import {POST as yandexPost} from "../src/app/api/auth/yandex/[action]/route";
 import {makeYandexFlow,exchangeYandexCode,sha256url} from "../src/lib/yandex/protocol";
 import {POST as localTelemetry} from "../src/app/api/client/telemetry/route";
@@ -112,22 +111,6 @@ try{
  await remote('/api/auth/yandex/finish',cloudLink,early.token);await drain();
  const secondLogin=await local(rootYandex,await yandexProof('login',undefined,'second-provider-subject'));
  assert.equal((await cloud.authenticate(secondLogin.token)).id,early.user.id);
- process.env.TM_ADMIN_USER_IDS=actor.id;(config as any).TM_ADMIN_USER_IDS=actor.id;
- const adminRoot=(request:Request)=>adminGet(request,{params:Promise.resolve({action:'users'})});
- const adminAccounts=await local(adminRoot,undefined,afterRotation.token,undefined,'GET');
- assert.ok(adminAccounts.users.some((user:any)=>user.id===actor.id));assert.ok(!JSON.stringify(adminAccounts).includes('tokenHash'));
- const cloudAccounts=await remote('/api/admin/users',undefined,afterRotation.token,'GET');assert.equal(cloudAccounts.users.length,adminAccounts.users.length);
- const metrics=(users:any[])=>users.map(user=>({id:user.id,counters:user.counters,daily:user.daily})).sort((a,b)=>a.id.localeCompare(b.id));assert.deepEqual(metrics(cloudAccounts.users),metrics(adminAccounts.users),'Admin counters and daily history converge across adapters');
- await local(adminRoot,undefined,home.token,undefined,'GET',403);await remote('/api/admin/users',undefined,home.token,'GET',403);
- const adminRange={timeZone:'Europe/Moscow',from:new Date(Date.now()-86400000).toISOString(),to:new Date(Date.now()+60000).toISOString()},timelineQuery=new URLSearchParams({...adminRange,users:actor.id});
- const rootTimeline=await adminGet(new Request('https://local.example/api/admin/timeline?'+timelineQuery,{headers:{Authorization:'Bearer '+afterRotation.token}}),{params:Promise.resolve({action:'timeline'})});assert.equal(rootTimeline.status,200);const rootTimelineData=(await rootTimeline.json()).data;
- const cloudTimeline=await remote('/api/admin/timeline?'+timelineQuery,undefined,afterRotation.token,'GET');assert.deepEqual(rootTimelineData.users,cloudTimeline.users);assert.ok(rootTimelineData.users[0].devices.length>0);
- await remote('/api/admin/timeline?'+timelineQuery,undefined,home.token,'GET',403);
- const deniedTimeline=await adminGet(new Request('https://local.example/api/admin/timeline?'+timelineQuery,{headers:{Authorization:'Bearer '+home.token}}),{params:Promise.resolve({action:'timeline'})});assert.equal(deniedTimeline.status,403);
- const userQuery=new URLSearchParams(adminRange),zoneRoot=await adminGet(new Request('https://local.example/api/admin/users?'+userQuery,{headers:{Authorization:'Bearer '+afterRotation.token}}),{params:Promise.resolve({action:'users'})});assert.equal(zoneRoot.status,200);const zoneData=(await zoneRoot.json()).data,zoneCloud=await remote('/api/admin/users?'+userQuery,undefined,afterRotation.token,'GET');assert.equal(zoneData.timeZone,'Europe/Moscow');assert.deepEqual(metrics(zoneData.users),metrics(zoneCloud.users));
- await remote('/api/admin/users?timeZone=invalid',undefined,afterRotation.token,'GET',422);
- console.log(JSON.stringify({timezoneRangeParity:true,timelineParity:true,timelineOwnerOnly:true}));
- console.log(JSON.stringify({adminExplicitAllowlist:true,adminNativeAndYandexSessions:true,noCredentialsInAdmin:true}));
  console.log(JSON.stringify({yandexBindingBidirectional:true,portableSessions:true,sessionRevocationReplicated:true}));
  console.log(JSON.stringify({deviceTelemetryReplicated:true,independentTokenRotation:true,independentProfileEdits:true,lostResponseRetry:true,concurrentRotationsConverge:true,cloudRegistrationWithoutVps:true,stableTokenAndRetry:true,nicknameUniqueness:true,usersAndCredentialsReplicated:true,cloudContactsBidirectional:true,newUserCanMessage:true,isolatedNicknameConflictResolved:true,replayDoesNotRestoreRevokedToken:true}));
 }finally{globalThis.fetch=originalFetch;await prisma.$disconnect();await rm(temporary,{recursive:true,force:true});}
