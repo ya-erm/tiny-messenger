@@ -1,3 +1,8 @@
+import type {FaultKind} from "./client-faults";
+export function reportFault(kind:FaultKind) {
+  if (typeof window !== "undefined" && typeof CustomEvent !== "undefined")
+    window.dispatchEvent(new CustomEvent("tm-client-fault",{detail:kind}));
+}
 import type {ChannelChecks,CheckReason} from "./replication/telemetry-protocol";
 export const STATIC_CLIENT = process.env.NEXT_PUBLIC_STATIC_CLIENT === "1";
 export const CHANNEL_KEY = "tiny-messenger:v2:channel";
@@ -199,12 +204,13 @@ export async function fetchChannel(path:string,init:RequestInit={},explicit?:Cha
  let response:Response|undefined,failure:unknown;
  try{
   response=await raw(path,init,channel,safe?8000:25000);
+  if(response.status>=500)reportFault(path.startsWith("/api/attachments")?"attachment":"api");
   if(response.status===401){
    // The request is not a probe. Recheck /api/me before reusing this route.
    if(measurementCredentials.get(channel)===credential)measurements.delete(channel);
    if(!automatic)return response;
   }else if(response.status<500)return response;
- }catch(error){if(init.signal?.aborted)throw error;failure=error;}
+ }catch(error){if(init.signal?.aborted)throw error;reportFault(path.startsWith("/api/attachments")?"attachment":"network");failure=error;}
  if(!automatic){if(response)return response;throw failure;}
  checkedAt=0;try{await ensureRoute(true,channel,credential);}catch(error){if(response?.status===401&&error instanceof RouteUnavailable&&error.allRejected)return response;throw error;}
  await response?.body?.cancel();

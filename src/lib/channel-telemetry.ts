@@ -1,3 +1,4 @@
+import {collectFaults} from "./client-faults";
 import {channelChecks,checkChannels,CHANNEL_CHECK_EVENT,CHANNEL_CHECK_INTERVAL,fetchChannel,ROUTE_EVENT,selectedMode,transportStatus} from "./client-transport";
 const DEVICE="tiny-messenger:v2:device",SESSION="tiny-messenger:v1:telemetry-session";
 function identifier(storage:Storage,key:string){let id=storage.getItem(key);if(!id||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)){id=crypto.randomUUID();storage.setItem(key,id);}return id;}
@@ -16,7 +17,8 @@ export function startChannelTelemetry(userId:string,token:string){
   if(why!=="heartbeat"&&lastSignature===signature&&Date.now()-lastReport<CHANNEL_CHECK_INTERVAL)return;
   const counterKey=DEVICE+":sequence",previousSequence=Number(localStorage.getItem(counterKey)||"0"),sequence=Number.isSafeInteger(previousSequence)&&previousSequence>=0?previousSequence+1:1;localStorage.setItem(counterKey,String(sequence));
   const fresh=route.measuredAt&&Date.now()-Date.parse(route.measuredAt)<CHANNEL_CHECK_INTERVAL;
-  const observation={id:crypto.randomUUID(),deviceId,sessionId,sequence,at:new Date().toISOString(),mode:route.mode,channel:route.channel,reason:why,latencyMs:fresh?route.latencyMs??null:null,browser,platform,pwa:window.matchMedia("(display-mode: standalone)").matches,appVersion:process.env.NEXT_PUBLIC_APP_VERSION||"",origin:location.origin,...(checks?{checks}:{})};
+ const issues=faults.take();
+ const observation={id:crypto.randomUUID(),deviceId,sessionId,sequence,at:new Date().toISOString(),mode:route.mode,channel:route.channel,reason:why,latencyMs:fresh?route.latencyMs??null:null,browser,platform,pwa:window.matchMedia("(display-mode: standalone)").matches,appVersion:process.env.NEXT_PUBLIC_APP_VERSION||"",origin:location.origin,...(checks?{checks}:{}),...(issues.length?{issues}:{})};
   localStorage.setItem(key+":"+observation.id,JSON.stringify(observation));for(const old of queue().slice(0,-32))localStorage.removeItem(key+":"+old.id);lastReport=Date.now();lastSignature=signature;if(checks)lastChecksAt=checks.at;void flush();
  }
  function due(){return Date.now()-Number(localStorage.getItem(probeKey)||"0")>=CHANNEL_CHECK_INTERVAL;}
@@ -30,6 +32,7 @@ export function startChannelTelemetry(userId:string,token:string){
  }
  const routeChanged=()=>{const why=transportStatus(token).reason;report(why);if(why==="unavailable")void probe("failover",true);},measured=()=>{if(channelChecks(token)){localStorage.setItem(probeKey,String(Date.now()));report("heartbeat");}},visible=()=>{if(document.visibilityState==="visible"){if(channelChecks(token)?.at!==lastChecksAt||Date.now()-lastReport>=CHANNEL_CHECK_INTERVAL)report("resume");else void flush();void probe("resume");}},online=()=>{void flush();void probe("resume",true);};
  window.addEventListener(ROUTE_EVENT,routeChanged);window.addEventListener(CHANNEL_CHECK_EVENT,measured);window.addEventListener("online",online);document.addEventListener("visibilitychange",visible);
+ const faults=collectFaults();
  report("startup");void probe("startup");const timer=window.setInterval(()=>{if(document.visibilityState!=="visible")return;void probe("periodic");if(!probing&&Date.now()-lastReport>=CHANNEL_CHECK_INTERVAL)report("heartbeat");else void flush();},60000);
- return()=>{stopped=true;clearInterval(timer);window.removeEventListener(ROUTE_EVENT,routeChanged);window.removeEventListener(CHANNEL_CHECK_EVENT,measured);window.removeEventListener("online",online);document.removeEventListener("visibilitychange",visible);};
+ return()=>{stopped=true;faults.stop();clearInterval(timer);window.removeEventListener(ROUTE_EVENT,routeChanged);window.removeEventListener(CHANNEL_CHECK_EVENT,measured);window.removeEventListener("online",online);document.removeEventListener("visibilitychange",visible);};
 }

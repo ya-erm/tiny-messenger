@@ -46,7 +46,7 @@ import {clearImageCache,enableImageCache} from "@/lib/image-cache";
 import { YandexAccount } from "@/components/yandex-auth";
 import { consumeOidcLink, OidcAccount } from "@/components/oidc-auth";
 import { ApiChannelSelector } from "@/components/api-channel-selector";
-import { API_CHANNELS, STATIC_CLIENT, CHANNEL_EVENT, CHANNEL_KEY, TOKEN_KEY, currentCredential, fetchChannel, selectedChannel, selectedMode, type ChannelId } from "@/lib/client-transport";
+import { API_CHANNELS, STATIC_CLIENT, CHANNEL_EVENT, CHANNEL_KEY, TOKEN_KEY, currentCredential, fetchChannel, reportFault, selectedChannel, selectedMode, type ChannelId } from "@/lib/client-transport";
 import { applyCloudChanges, cachePeerProfile, cachedPeerProfile, cacheProfile, cachedProfile, forgetCachedProfile, channelSnapshot, flushMutations, flushReadReceipts, hideCachedMessages, queueMutation, readCachedSnapshot, rememberReadMessages, resolveFailedSend, saveSnapshot, STORAGE_EVENT, type CachedSnapshot, type ReadReceipt } from "@/lib/client-storage";
 import type { Mutation } from "@/lib/mutations/protocol";
 
@@ -918,6 +918,7 @@ export function MessengerApp({ sharedIdentifier = "", sharedLabel = "", onUnread
         workerRegistration = registration;
         checkWorkerUpdate();
       }).catch((error) => {
+        reportFault("worker");
         console.error("Failed to register service worker", error);
       });
       document.addEventListener("visibilitychange", checkWorkerUpdate);

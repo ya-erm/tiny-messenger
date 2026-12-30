@@ -1,4 +1,4 @@
-import { realtimeSocketUrl } from "@/lib/client-transport";
+import { realtimeSocketUrl, reportFault } from "@/lib/client-transport";
 import { parseServerEvent, type RealtimeConnectionState, type ServerRealtimeEvent } from "@/realtime/protocol";
 
 const INSTALLATION_KEY = "tiny-messenger:v1:installation";
@@ -147,7 +147,10 @@ export class RealtimeClient {
       this.retryTimer = window.setTimeout(() => this.connect(), delay);
     });
 
-    socket.addEventListener("error", () => socket.close());
+    socket.addEventListener("error", () => {
+      reportFault("websocket");
+      socket.close();
+    });
   }
 
   private rejectPendingRequests(error: RealtimeRequestError) {

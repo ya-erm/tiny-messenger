@@ -461,6 +461,7 @@ export function attachWebSocketTransport(
   });
 
   const heartbeat = setInterval(() => {
+    console.info(JSON.stringify({event:"socket-count", at:new Date().toISOString(), count:sockets.size}));
     for (const socket of sockets) {
       if (socket.isAlive === false) {
         socket.terminate();

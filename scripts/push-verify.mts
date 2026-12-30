@@ -6,6 +6,9 @@ import webpush from "web-push";
 import { prisma, write } from "../src/lib/db";
 import { queueMessagePush } from "../src/lib/push-queue";
 import { dispatchMessagePushes } from "../src/lib/message-push";
+import { dispatchProbe } from "../src/lib/push-probe";
+import { endpointId } from "../src/lib/push-delivery";
+import {safeFaults} from "../src/lib/client-faults";
 import { POST } from "../src/app/api/push/receipt/route";
 import { hashToken } from "../src/lib/auth";
 
@@ -31,6 +34,8 @@ function report(body) {
   return POST(new Request("https://example.org/api/push/receipt", { method: "POST", body }));
 }
 try {
+  assert.deepEqual(safeFaults([{at:sentAt,kind:"api",url:"private"}, {at:sentAt,kind:"invalid"}]),[{at:sentAt,kind:"api"}]);
+  assert.equal(safeFaults(Array(100).fill({at:sentAt,kind:"runtime"})).length,25);
   await write(async tx => {
     for (const id of [userId, fromUserId]) await tx.user.create({ data: {
       id, name: "Private name", tokenHash: hashToken(id), createdAt: sentAt, updatedAt: sentAt,
@@ -104,7 +109,25 @@ try {
   for (const secret of [userId, endpoint, payload.receipt, "Private text", "Private name"]) {
     assert.ok(!JSON.stringify(events).includes(secret));
   }
-  print("Push dispatch, worker display and signed receipts passed");
+  const probe = async (expiresAt:number) => {
+    const body = JSON.stringify({userId,device:endpointId(endpoint).slice(0,16),expiresAt});
+    await prisma.replicationState.create({data:{key:"push-probe:pending",body}});
+  };
+  await prisma.pushSubscription.create({data:{endpoint,userId,p256dh:publicKey,auth:randomUUID(),createdAt:sentAt,updatedAt:sentAt}});
+  let probes=0;
+  webpush.sendNotification = async (sub,body) => {
+    assert.equal(sub.endpoint,endpoint);
+    assert.equal(JSON.parse(body).kind,"test");
+    probes++;
+    return {statusCode:201};
+  };
+  await probe(Date.now()-1);
+  await dispatchProbe();
+  assert.equal(probes,0);
+  await probe(Date.now()+60000);
+  await Promise.all([dispatchProbe(),dispatchProbe()]);
+  assert.equal(probes,1);
+  print("Push dispatch, worker display, diagnostic probes and signed receipts passed");
 } finally {
   console.info = print;
   await prisma.$disconnect();
